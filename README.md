@@ -17,9 +17,9 @@ The server uses port 3001 by default. `GET /api/health`, `GET /api/matches`, `GE
 
 | Feature | Status |
 | --- | --- |
-| Persistent demo balls and score | Implemented; requires PostgreSQL |
-| Public match list, ball replay, WebSocket replay | Implemented |
-| Responsive scoreboard and latest balls | Implemented |
+| Persistent demo balls and score | Verified across app restart and cycle rollover |
+| Public match list, ball replay, WebSocket replay | Verified locally with 50 clients |
+| Responsive scoreboard and latest balls | Live updates confirmed in browser |
 | Auth, predictions, chat, AI, leaderboard | Planned |
 
 ## AI usage log
@@ -27,3 +27,10 @@ The server uses port 3001 by default. `GET /api/health`, `GET /api/matches`, `GE
 | Date | AI assistance | Human review needed |
 | --- | --- | --- |
 | 2026-12-26 | Codex drafted requirements, architecture, first-slice server/client code, and tests from the supplied challenge brief. | Review contract assumptions, cricket scoring scope, deployment, and all code before submission. |
+| 2026-12-26 | Codex ran PostgreSQL integration tests, fixed a duplicate feed entry race at startup, served the built UI from Express and checked live browser updates. | Repeat timing tests on the deployed link. |
+
+## Local verification
+
+Set TEST_DATABASE_URL privately to a disposable PostgreSQL database with schema creation rights and run npm test with port 3199 free. The database test skips when this variable is absent. It creates and removes its own schema and uses the app's startup SQL. Run npm run build before npm run server to serve the UI directly from Express.
+
+On Dec 26, temporary Windows PostgreSQL binaries from @embedded-postgres/windows-x64 (19.0.0-beta.20) ran the three passing tests. Health, matches and ball history worked anonymously. All 79 recorded balls survived an application restart. The reconnecting socket replayed 76 missed balls before live updates. Across three live balls and 50 local sockets, all 150 messages arrived in order. Both p95 and maximum were 7 ms from PostgreSQL transaction start to receipt. Public network latency remains untested.

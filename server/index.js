@@ -5,6 +5,7 @@ import { getBalls, getMatch, initialize, pool, writeDemoBall } from './db.js';
 
 const app = express();
 const server = createServer(app);
+app.use(express.static('dist'));
 const sockets = new Set();
 const wss = new WebSocketServer({ noServer: true });
 
@@ -50,6 +51,7 @@ server.on('upgrade', async (request, socket, head) => {
       ws.lastSeq = since;
       ws.replaying = true;
       ws.pending = [];
+      ws.on('error', () => ws.terminate());
       sockets.add(ws);
       ws.on('close', () => sockets.delete(ws));
       wss.emit('connection', ws);

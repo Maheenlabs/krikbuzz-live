@@ -47,7 +47,8 @@ function App() {
       return fetch(`/api/matches/demo/balls?since=${Math.max(0, lastSeq - 12)}`);
     }).then(r => r?.json()).then(data => {
       if (stopped) return;
-      setBalls((data?.balls || []).reverse());
+      // Anything newer than the snapshot arrives via socket replay.
+      setBalls(data.balls.filter(ball => ball.seq <= lastSeq).reverse());
       connect();
     }).catch(() => setStatus('Unable to load match. Refresh to retry.'));
     return () => { stopped = true; clearTimeout(timer); ws?.close(); };
