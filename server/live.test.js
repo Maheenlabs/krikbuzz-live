@@ -1,4 +1,5 @@
 import { settle } from './predictions.js';
+import {createServer} from 'node:http';
 import pg from 'pg';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,6 +17,17 @@ test('isolated PostgreSQL demo', { skip: !process.env.TEST_DATABASE_URL, timeout
     await db.end();
   });
   await db.query('CREATE SCHEMA ' + schema);
+  const mock = createServer(async (req,res)=>{
+    let body='';
+    for await (const part of req) body+=part;
+    const text = JSON.parse(body).messages.at(-1).content;
+    if(text==='timeout') return;
+    const content = text==='You disgusting idiot' ? 'BLOCK' : text==='invalid' ? '?' : 'ALLOW';
+    res.end(JSON.stringify({choices:[{finish_reason:'stop',message:{content}}]}));
+  });
+  mock.listen(0,'127.0.0.1');
+  await once(mock,'listening');
+  t.after(()=>mock.close());
   const port = 3199;
   const api = async path => {
     const res = await fetch('http://127.0.0.1:' + port + '/api/' + path);
@@ -34,6 +46,8 @@ test('isolated PostgreSQL demo', { skip: !process.env.TEST_DATABASE_URL, timeout
   async function start(interval) {
     child = spawn(process.execPath, ['server/index.js'], {env: {...process.env,
       DEMO_ADMIN_EMAIL:adminCredentials.email, DEMO_ADMIN_PASSWORD:adminCredentials.password,
+      MODERATION_URL:'http://127.0.0.1:'+mock.address().port, MODERATION_MODEL:'mock',
+      MODERATION_API_KEY:crypto.randomUUID(), MODERATION_TIMEOUT_MS:'500',
       PGOPTIONS: '-c search_path=' + schema, PORT: port, DATABASE_URL: process.env.TEST_DATABASE_URL, DEMO_INTERVAL_MS: interval},
       stdio: ['ignore','pipe','inherit']});
     await Promise.race([once(child.stdout,'data'), once(child,'exit').then(() => assert.fail('startup failed'))]);
@@ -46,16 +60,17 @@ test('isolated PostgreSQL demo', { skip: !process.env.TEST_DATABASE_URL, timeout
     }
     assert.fail('timed out');
   }
-  function watch(since) {
-    const events = [], boards = [];
-    const socket = new WebSocket('ws://127.0.0.1:' + port + '/ws?matchId=demo&since=' + since);
+  function watch(since,id='demo') {
+    const events = [], boards = [], chats = [];
+    const socket = new WebSocket('ws://127.0.0.1:' + port + '/ws?matchId='+id+'&since=' + since);
     sockets.push(socket);
     socket.on('message', raw => {
       const ball = JSON.parse(raw);
-      if (ball.type === 'leaderboard') boards.push(ball.leaderboard);
+      if (ball.type === 'chat') chats.push(ball);
+      else if (ball.type === 'leaderboard') boards.push(ball.leaderboard);
       else events.push({ball,time:Date.now()});
     });
-    return {socket,events,boards};
+    return {socket,events,boards,chats};
   }
   let tokens, adminToken;
   await start(110);
@@ -95,6 +110,38 @@ test('isolated PostgreSQL demo', { skip: !process.env.TEST_DATABASE_URL, timeout
     const ball = await post(route,{},200,admin.token);
     assert.deepEqual((await balls(ball.seq-1))[0],ball);
   });
+  const send = async (text,token=tokens[0],id='demo') => (await fetch('http://127.0.0.1:3199/api/matches/'+id+'/chat',{
+    method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({text})
+  })).status;
+  await t.test('mock moderation, match isolation and concurrent rolling limit',async()=>{
+    await db.query('SET search_path TO '+schema);
+    await db.query("INSERT INTO matches(id) VALUES('other')");
+    const other = watch(0,'other');
+    const live = watch(0);
+    await Promise.all([once(other.socket,'open'),once(live.socket,'open')]);
+    assert.equal(await send('hello','bad'),401);
+    assert.equal(await send('hello',adminToken),403);
+    assert.equal(await send('hello',tokens[0],'missing'),404);
+    for(const bad of ['  ',42,'x'.repeat(501)]) assert.equal(await send(bad),400);
+    assert.equal(await send('You disgusting idiot'),422);
+    assert.equal(await send('invalid'),503);
+    const count = live.events.length;
+    assert.equal(await send('timeout'),503);
+    assert.ok(live.events.length>count);
+    assert.equal(await send(' Great shot! '),200);
+    await until(()=>live.chats.length===1);
+    assert.deepEqual(live.chats.map(m=>m.text),['Great shot!']);
+    assert.deepEqual((await api('matches/demo/chat')).messages,live.chats);
+    assert.deepEqual(other.chats,[]);
+    const codes = await Promise.all(Array.from({length:8},()=>send('Nice!',tokens[1],'other')));
+    assert.deepEqual(codes.sort(),[200,200,200,200,200,429,429,429]);
+    assert.equal(await send('cross match',tokens[1]),429);
+    await until(()=>other.chats.length===5);
+    assert.equal(live.chats.length,1);
+    await db.query("UPDATE users SET chat_attempts[1]=now()-interval '10 seconds' WHERE email='fan1@example.test'");
+    assert.equal(await send('one freed slot',tokens[1],'other'),200);
+    assert.equal(await send('sixth',tokens[1]),429);
+  });
   const cursor = first.events.at(-1).ball.seq;
   await until(async () => (await match()).seq >= 79);
   const snapshot = await match();
@@ -109,6 +156,7 @@ test('isolated PostgreSQL demo', { skip: !process.env.TEST_DATABASE_URL, timeout
   child.kill();
   await once(child,'exit');
   await start(2500);
+  assert.deepEqual((await api('matches/demo/chat')).messages.map(m=>m.text),['Great shot!']);
   assert.deepEqual((await balls(0)).slice(0,history.length),history);
   const head = (await match()).seq;
   const missed = await balls(cursor);

@@ -7,7 +7,12 @@ import { getBalls, getMatch, initialize, pool, writeDemoBall } from './db.js';
 import { installAuth } from './auth.js';
 const app = express();
 await initialize();
-await installAuth(app, simulate);
+await installAuth(app, simulate, event => {
+  const payload = JSON.stringify(event);
+  for (const ws of sockets) {
+    if (ws.matchId === event.matchId && ws.readyState === WebSocket.OPEN) ws.send(payload);
+  }
+});
 const server = createServer(app);
 app.use(express.static('dist'));
 const sockets = new Set();
@@ -100,7 +105,7 @@ async function simulate() {
   broadcast(ball);
   if (completed) {
     const message = JSON.stringify({type:'leaderboard', leaderboard:await leaderboard(pool,'demo')});
-    for (const ws of sockets) if (!ws.replaying && ws.readyState === WebSocket.OPEN) ws.send(message);
+    for (const ws of sockets) if (ws.matchId === ball.matchId && !ws.replaying && ws.readyState === WebSocket.OPEN) ws.send(message);
   }
   return ball;
 }

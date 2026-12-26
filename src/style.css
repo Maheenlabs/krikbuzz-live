@@ -16,3 +16,10 @@
 .picks button[aria-pressed=true] {background:#a5f365;color:#09161b;opacity:1}
 .picks button:focus-visible {outline:3px solid #ffd787;outline-offset:3px}
 .picks li span {overflow-wrap:anywhere}
+.chat [role=log] {max-height:18rem;overflow:auto;overflow-wrap:anywhere}
+.chat [role=log] p {border-bottom:1px solid #345b4e;padding-bottom:12px;white-space:pre-wrap}
+.chat strong {color:#a5f365}
+.chat time {color:#b2c9c7;font-size:.8rem}
+.chat form {max-width:none;padding:0;min-width:0}
+.chat input {min-width:0;font-size:1rem}
+.chat button:disabled {opacity:.65;cursor:default}

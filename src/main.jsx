@@ -5,7 +5,11 @@ import Account from './Account.jsx';
 
 import Predictions from './Predictions.jsx';
 
+import Chat, {mergeChat} from './Chat.jsx';
+
 function App() {
+  const [messages,setMessages] = useState([]);
+  const [connection,reconnected] = useState(0);
   const [session,setSession] = useState(null);
   const [revision,refreshBoard] = useState(0);
   const [match, setMatch] = useState(null);
@@ -21,9 +25,13 @@ function App() {
       if (stopped) return;
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
       ws = new WebSocket(`${protocol}//${location.host}/ws?matchId=demo&since=${lastSeq}`);
-      ws.onopen = () => { setStatus('Live'); refreshBoard(n=>n+1); };
+      ws.onopen = () => { setStatus('Live'); reconnected(n=>n+1); refreshBoard(n=>n+1); };
       ws.onmessage = event => {
         const ball = JSON.parse(event.data);
+        if (ball.type === 'chat' && ball.matchId === 'demo') {
+          setMessages(current=>mergeChat(current,[ball]));
+          return;
+        }
         if (ball.type === 'leaderboard') refreshBoard(n=>n+1);
         if (ball.type !== 'ball' || ball.seq <= lastSeq) return;
         lastSeq = ball.seq;
@@ -71,6 +79,7 @@ function App() {
         : <p>Waiting for the scoreboard…</p>}
     </section>
     {match?.next && <Predictions session={session} match={match} revision={revision} />}
+    <Chat session={session} messages={messages} setMessages={setMessages} connection={connection}/>
     <section className="feed" aria-labelledby="feed-title"><div className="section-head"><h2 id="feed-title">Ball by ball</h2><span>Latest first</span></div>
       {balls.length ? <ol>{balls.map(ball => <li key={ball.seq}>
         <span className="ball-no">#{ball.seq}</span>

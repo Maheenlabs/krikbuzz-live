@@ -73,3 +73,9 @@ At 100,000 fans, socket connection memory and outbound bandwidth are likely to f
 ## M4 implementation
 
 The demo has one innings per cycle. Its public innings ID equals cycle_id, including when reading older ball rows. The predictions primary key is (match_id, innings, over_no, user_id). Under the same match row lock used by the simulator, read the last committed delivery by sequence. Only the following over is eligible, even when the last delivery was illegal. Wrap over 11 to over 0 of the next innings. A transaction settling the sixth legal delivery updates only rows with null points before commit. Repeated settlement cannot increment totals. Rank settled totals across cycles with SQL RANK. The hub broadcasts after commit. The public read restores state after a missed broadcast.
+
+## M5 fan chat
+
+The API checks the match, fan session and text. A PostgreSQL user row lock serializes concurrent submissions across matches. A second statement reads database time after lock acquisition and keeps only attempts newer than ten seconds. It reserves a slot if fewer than five remain. Only timestamps are retained for this limit.
+
+Release the connection before requesting an LLM verdict. Only a completed ALLOW reply permits insertion into chat_messages. After commit, send a chat event with id, matchId, name, text and createdAt to sockets for that match. Ball cursors remain independent. React renders plain text, merges the latest 50 approved rows by ID on reconnect and never adds a draft to the feed. The separate insert and broadcast leave a crash window recoverable via history. Classification quality depends on the provider.

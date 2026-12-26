@@ -1,6 +1,7 @@
 import { randomBytes, scrypt, timingSafeEqual, createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { installPredictions } from './predictions.js';
+import { installChat } from './chat.js';
 import express from 'express';
 import { pool } from './db.js';
 
@@ -19,7 +20,7 @@ async function matches(password, stored) {
   return timingSafeEqual(Buffer.from(candidate), Buffer.from(stored));
 }
 
-export async function installAuth(app, simulate) {
+export async function installAuth(app, simulate, publish) {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS users (
       id serial PRIMARY KEY, email text UNIQUE NOT NULL, name text NOT NULL,
@@ -81,6 +82,7 @@ export async function installAuth(app, simulate) {
     return user;
   }
   app.use('/api/matches/:id/predictions',express.json({limit:'2kb'}));
+  await installChat(app,identify,publish);
   await installPredictions(app,pool,identify);
   app.post('/api/matches/:id/simulate', async (req,res) => {
     const user = await identify(req);

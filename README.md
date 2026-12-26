@@ -22,7 +22,8 @@ The server uses port 3001 by default. `GET /api/health`, `GET /api/matches`, `GE
 | Responsive scoreboard and latest balls | Live updates confirmed in browser |
 | Authentication and admin simulation | Verified on local PostgreSQL |
 | Predictions and public leaderboard | Verified locally on PostgreSQL |
-| Chat and AI | Planned |
+| Fan chat | PostgreSQL and WebSocket tests passed with mocked moderation. Live provider pending. |
+| Ball commentary and Ask | Planned |
 
 ## AI usage log
 
@@ -32,6 +33,7 @@ The server uses port 3001 by default. `GET /api/health`, `GET /api/matches`, `GE
 | 2026-12-26 | Codex ran PostgreSQL integration tests, fixed a duplicate feed entry race at startup, served the built UI from Express and checked live browser updates. | Repeat timing tests on the deployed link. |
 | 2026-12-26 | Codex implemented M1, tested authentication and role checks against PostgreSQL, and inspected the account forms in the browser. | Review admin configuration before deployment. |
 | 2026-12-26 | Codex implemented M4, exercised race conditions, settlement and replay on PostgreSQL and inspected the public panel. | Check signed-in interaction and deployed latency. |
+| 2026-12-26 | Codex built fan chat, tested the adapter with a local mock and checked the anonymous browser panel. | Verify classification quality and availability with a real provider. |
 
 ## Accounts and permissions
 
@@ -56,3 +58,11 @@ Sign in as a fan and select one bucket. The API uses the next object from GET /a
 GET /api/matches/:id/leaderboard returns {leaderboard,mine}. Rankings accumulate across cycles. Ties share rank and skip the following places. Only authenticated readers receive their own last three picks. After six legal deliveries the server totals all runs including extras and awards 10 for exact, 3 for adjacent or 0 otherwise. The socket publishes type leaderboard with standings. Replay carries balls only and the client refreshes standings on reconnect.
 
 The M4 local run passed seven tests including concurrent requests, an illegal opener, repeated settlement, ranking ties, replay and 150 socket deliveries (7 ms p95, 8 ms maximum).
+
+## Fan chat
+
+Use the account panel to sign in as a fan. POST /api/matches/:id/chat accepts JSON { "text": "Great shot!" } with a bearer token. Text is trimmed and limited to 500 UTF-16 units. Anyone can read the latest 50 approved messages via GET on the same path or receive live chat events.
+
+Configure MODERATION_URL with the full HTTPS Chat Completions endpoint, MODERATION_MODEL with its model ID and MODERATION_API_KEY with a private server environment secret. Restart Express. Only message text and the classification prompt go to the provider. Missing configuration, an ambiguous result, provider failure or timeout (MODERATION_TIMEOUT_MS defaults to 4000) returns 503. BLOCK returns 422. Neither path publishes or stores the text. Five valid attempts per user across matches are allowed in a rolling ten-second window, including rejected or timed-out attempts. Further requests return 429.
+
+The PostgreSQL integration suite uses a local HTTP mock and overrides provider settings in the test process. The M5 run passed eight tests. No live provider was tested. Before deployment verify ordinary and abusive messages with the configured model and check a second browser for approved messages only.
