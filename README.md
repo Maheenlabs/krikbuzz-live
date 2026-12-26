@@ -1,14 +1,22 @@
 # Krikbuzz Live
 
-Follow a simulated 12-over innings with live scores, delivery history and automatic replay.
-Predict the next over, compare points and chat with fans.
-Read cached commentary or ask about statistics from the current innings.
+Krikbuzz Live streams a simulated 12-over cricket match with ball-by-ball scores and automatic replay after reconnecting.<br>
+Fans can predict the next over, climb the leaderboard and chat with AI moderation.<br>
+Read cached AI commentary, ask about the innings by voice or text, and reopen the last saved score offline.
 
 [Repository](https://github.com/Maheenlabs/krikbuzz-live) · [Architecture](ARCHITECTURE.md) · [Contract and checklist](REQUIREMENTS.md)
 
-**Release status** [Live demo](https://krikbuzzlive.hostless.app) · Anonymous smoke and M3 checks passed on 2026-12-26 UTC.
+**Release status** [Live demo](https://krikbuzzlive.hostless.app) · Public verification of [01579cd](https://github.com/Maheenlabs/krikbuzz-live/commit/01579cde09508c504f018485ebfdf8aae4a73771) on 2026-12-27 IST.
 
-## Hosted verification
+## Hosted verification of 01579cd
+
+- **Release identity.** At verification, GitHub HEAD, main and local HEAD all pointed to the tested application commit 01579cd. Hostless showed one running instance on 01579cd, despite a conflicting failed-deployment banner naming 9592227. The public JS, CSS, manifest and service worker matched the production build after accounting for Windows line endings in the worker version calculation. Health returned HTTP 200 and status ok. The public demo progressed from sequence 2798 through 2847.
+- **Fresh Edge profile, 375 px.** Anonymous access worked over HTTPS. Edge reported no installability errors. The service worker cache held only the six public shell files. Offline reload retained 119/3 after 9.3 overs at sequence 2814, with a stale warning and receipt time. Reconnecting automatically restored Live at 123/3 after 10.0 overs, sequence 2817. Physical installation and storage retention after browser eviction were not tested.
+- **Voice.** The user confirmed live transcription and Ask replies. With microphone permission denied in a temporary Edge profile, the public page showed a specific error, offered Retry microphone and handled another denial. The question field accepted typing and Ask was enabled. No question was sent in this automated check. No audio was recorded. Recognition accuracy and service availability depend on the browser.
+- **One public M3 run.** One Windows host, 45-second cutoff, 50 anonymous WSS clients from sequence 2838. After warm-up all received 2841–2843 in order with identical per-ball timestamps. 150/150 arrivals, no observed gaps, duplicates or socket errors. One client disconnected after 2843. After the other 49 received 2844 and 2845, reconnecting with since=2843 recovered both in 2.302 s including handshake. The client then received 2846 and 2847. All clients matched REST sequences and timestamps for 2844–2847.
+- **Latency remains partially verified.** Laptop receipt minus database transaction time ranged from −5922 to −5383 ms, so clock skew invalidates direct subtraction. Across 150 arrivals, monotonic delay from the first client receiving each ball had nearest-rank p95 **379.5 ms** and maximum **539.1 ms**. This measures spread only. Four staggered uncached match reads per ball sought the preceding sequence. Assuming fresh primary reads, time from the last such request's start to arrival bounds commit-to-receipt latency from above. No preceding snapshot was captured for 2841. The maximum bounds for 2842 and 2843 were 1027.8 and 588.3 ms. The upper bounds confirmed **98/150 arrivals below one second**. The other **52/150 were inconclusive**, including two loose bounds for 2842. No threshold violation was proved. Absolute p95 and maximum for the full sample could not be established.
+
+## Earlier hosted verification (2026-12-26 UTC, before 01579cd)
 
 - **Public access and score (M2, M7)** — Health returned HTTP 200 with `{"status":"ok"}`. In a fresh Edge session without signing in at 375 px, the scoreboard showed Live and advanced from 69/1 (5.3 overs, RR 12.55) to 70/1 (5.5, RR 12.00). Both rates agree with legal balls. Page width stayed 375 px. Matches, balls, leaderboard, chat history and commentary GETs returned 200.
 - **Live delivery (M3)** — One Windows machine, 50 concurrent anonymous connections to `/ws?matchId=demo&since=863` over WSS, 40 s hard stop. After all received 865, each received 866–868 in order at roughly 2.5 s per ball. 150/150 arrivals, zero gaps, duplicates, socket errors or observed threshold failures. Per-ball maximum delivery bounds were 451.1, 508.8 and 685.7 ms (rounded up).
@@ -33,7 +41,7 @@ Read cached commentary or ask about statistics from the current innings.
 
 ## Submission gates
 
-Arrange uptime through Jan 31. Submit the repository, app URL and three lines above by Dec 27 at 11:59 PM IST. Confirm dashboard dates. Review the AI log and be ready to explain replay, grounding and scale. Redis scaling, innings summaries and notifications are outside this release. The two bonus features below await review and live verification.
+Arrange uptime through Jan 31. Submit the repository, app URL and three lines above by Dec 27 at 11:59 PM IST. Confirm dashboard dates. Review the AI log and be ready to explain replay, grounding and scale. Redis scaling, innings summaries and notifications are outside this release. See the dated hosted verification above for bonus coverage.
 
 
 ## Feature status
@@ -47,11 +55,11 @@ Arrange uptime through Jan 31. Submit the repository, app URL and three lines ab
 | Predictions and public leaderboard | Verified locally on PostgreSQL |
 | Fan chat | PostgreSQL and WebSocket tests passed with mocked moderation. Groq samples in Step 6B below. |
 | Commentary and Ask | All 13 demo outcomes seeded. Ask verified on bounded samples. |
-| Offline PWA scorecard | Bonus branch only. Local Edge installability, offline reload and automatic recovery passed. |
-| Voice Ask | Real speech produced drafts on public Chrome and local Chrome and Edge. The lifecycle fix is local only, awaiting review. |
-| Expanded Ask | Bonus branch only. Nine current-innings topics verified against temporary PostgreSQL. |
+| Offline PWA scorecard | Public Edge installability checks, offline reload and automatic recovery passed. |
+| Voice Ask | User confirmed public speech transcription and Ask replies. Public Edge permission denial, retry and typed input verified. |
+| Expanded Ask | Nine current-innings topics verified against temporary PostgreSQL. |
 
-## Bonus features under review
+## Bonus features
 
 **Offline scorecard.** Open the production build online over HTTPS or localhost. Wait for Live and worker installation, then use the browser's install menu or Add to Home Screen where supported. Installation is optional. Reopen the root page offline to see the last score, overs, run rate, innings and receipt time with a stale warning. Returning online refreshes the score and reconnects automatically. First use needs connectivity. Private browsing, disabled storage or eviction can prevent offline use. Full history and online actions require a connection.
 
@@ -59,7 +67,7 @@ Arrange uptime through Jan 31. Submit the repository, app URL and three lines ab
 
 **Voice Ask.** On HTTPS or localhost, select Use microphone and grant permission. Wait for microphone capture, then speak one English question. The browser may process audio remotely. The app adds no speech provider or API key. Type instead if recognition is unavailable.
 
-### Voice fix under review
+### Voice recognition controls
 
 Stop listening requests a final result. Cancel listening discards this attempt and preserves the previous draft. Interim words appear as the browser recognizes them. If only partial words arrive, the app labels them as partial and retains them for editing. A failed attempt without words leaves the previous draft intact. Review the question and press Ask or Enter to submit. Retry microphone starts a new attempt after the previous one finishes. A timeout releases the controls if the browser never ends the session.
 
@@ -102,10 +110,11 @@ To repeat the browser checks, serve the built app on loopback port 3198 with a d
 | 2026-12-27 | Codex opened a localhost preview, checked typed Ask against disposable PostgreSQL and verified offline recovery in Edge. | Automated speech results use a mock. Record physical microphone results separately. |
 | 2026-12-27 | After the user confirmed real transcription but reported unsupported phrasing, Codex expanded Ask, added innings-specific fixtures and tested simulated speech through submission. | Real microphone results predate the parser changes. Model validation used a mock. |
 | 2026-12-27 | Codex instrumented temporary browser sessions for user-assisted speech checks, separated Stop from Cancel, added interim recovery and tested lifecycle failures with mocks. | The public site ran the original implementation. Review the local fix before deployment. |
+| 2026-12-27 | Codex compared public assets and running revision with GitHub, checked offline recovery and voice fallback, and measured 50-client replay. | Distinguish the user’s live speech test from automation and fan-out spread from absolute latency. |
 
 ## Accounts and permissions
 
-Open **Log in or sign up**. POST /api/auth/signup accepts email, password and name. POST /api/auth/login accepts email and password. Both return {token,user}. Signup always creates a fan. Email is trimmed and lowercased. Names must be nonblank and at most 80 characters. Passwords require 8–128 characters and are stored with individually salted scrypt hashes.
+Open **Log in** and choose **Sign up** for a new account. POST /api/auth/signup accepts email, password and name. POST /api/auth/login accepts email and password. Both return {token,user}. Signup always creates a fan. Email is trimmed and lowercased. Names must be nonblank and at most 80 characters. Passwords require 8–128 characters and are stored with individually salted scrypt hashes.
 
 Send Authorization: Bearer <token> to POST /api/matches/demo/simulate to append and broadcast one extra delivery. Missing or invalid tokens return 401 and fans receive 403. Public scores and replay need no account. Session tokens expire after 12 hours. PostgreSQL stores only their SHA-256 digests. The UI keeps the token in memory so refreshing requires another login.
 

@@ -41,9 +41,9 @@ Each demo cycle is one 72-legal-ball innings. Sequence numbers increase across c
 
 **Replay and live ordering.** On connection, register a match-scoped session, read a high-water `seq`, query all `(since, high-water]` balls in ascending order, and buffer any concurrent broadcasts. Send replay first, then buffered events above high-water in sequence order, then live events. De-duplicate by `(match_id, seq)`. On disconnect, the client reconnects with the last *received* `seq`; the REST replay endpoint provides the same recovery path. Persist before publishing. Test the boundary where a ball commits during replay.
 
-**Score and prediction lock.** Serialize ball writes per match with a database row lock. A prediction insert takes the same match lock, accepts only the next eligible over of the current cycle/innings, and checks that its first delivery has not started, including illegal deliveries. A unique index on user, match, cycle, innings and over prevents duplicates. When the over ends, sum its runs and settle each prediction exactly once. Adjacent means `0-5` next to `6-10`, and `6-10` next to `11+`; endpoints have one neighbor. Define treatment of an unfinished over at innings end before implementation; proposed choice is to settle it using its actual runs.
+**Score and prediction lock.** Serialize ball writes per match with a database row lock. A prediction insert takes the same match lock, accepts only the next eligible over of the current cycle/innings, and checks that its first delivery has not started, including illegal deliveries. The primary key on match, innings, over and user prevents duplicates. Each demo cycle has a unique innings identifier. When the over ends, sum its runs and settle each prediction exactly once. Adjacent means `0-5` next to `6-10`, and `6-10` next to `11+`; endpoints have one neighbor. The demo ends after exactly 72 legal deliveries, so the final over always completes.
 
-**AI grounding.** The worker validates cached text against the exact delivery facts and falls back to a score summary. Ask computes supported facts (for example top scorer) in code from stored balls, passes only those facts to the LLM for wording, and checks numbers in the output against the supplied facts. Questions outside available data get a refusal. Moderation runs before storing/broadcasting chat; fail closed on model outage as a design choice, with a user-facing retry state.
+**AI grounding.** The worker validates cached text against the exact delivery facts and falls back to a score summary. Ask computes supported facts (for example top scorer) in code from stored balls, passes only those facts to the LLM for wording, and accepts only an exact precomputed candidate. Questions outside available data get a refusal. Moderation runs before storing/broadcasting chat; fail closed on model outage as a design choice, with a user-facing retry state.
 
 ## Phase-by-phase implementation plan
 
@@ -85,9 +85,15 @@ PostgreSQL inserts one commentary job per (match_id, seq) in the delivery transa
 
 The simulator stores the striker before applying runs, wicket replacement and over-end strike rotation. PostgreSQL groups current-cycle balls by batter. Extras count toward team totals only. Ask recognizes whole questions locally, includes tied leaders and refuses missing data. No raw question is sent to the model. Both features accept only exact candidate sentences constructed from the relevant data. This deliberately limits language variety. Invalid Ask output returns the calculated fact. Commentary falls back after bounded retries.
 
-### Ask on the bonus branch
+### Ask and voice input
 
 Typed input and reviewed speech transcripts follow the same POST route. The server normalizes case, punctuation and supported phrasing, then checks the whole question against nine allowed topics. A single PostgreSQL statement joins balls to the current match, cycle and innings. It calculates totals, tied leaders and the latest delivery in one snapshot, so a rollover cannot mix innings. Empty innings yield no row. Missing batter identities disable only the leader answer. The simulator records bat runs and extras separately but does not label the type of extra. Only precomputed answer choices reach the provider. A response outside that exact set or a provider failure returns the calculated answer.
+
+The browser keeps one speech session active through the end event. Stop requests final words, Cancel preserves the previous draft and a timeout releases stuck controls. The user reviews text before submission. The app stores no audio. Browser speech services may process audio remotely.
+
+### Offline scorecard
+
+The production worker precaches only the versioned public shell. API requests, authorization headers and non-GET requests bypass the cache. Local storage holds only the score, wickets, overs, innings, run rate, sequence and receipt time. On an offline reload the browser labels that snapshot stale. On reconnect it refreshes from the public API and resumes WebSocket updates.
 
 ## Step 6B admission control
 
