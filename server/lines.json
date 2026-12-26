@@ -1,0 +1,15 @@
+{
+  "[0,0,false,true]": "Dot ball. No run.",
+  "[0,0,true,true]": "Wicket! No runs added.",
+  "[0,1,false,false]": "One extra. The ball does not count.",
+  "[1,0,false,true]": "One run off that ball.",
+  "[1,0,true,true]": "One run and a wicket!",
+  "[2,0,false,true]": "2 runs off that ball.",
+  "[2,0,true,true]": "2 runs and a wicket!",
+  "[3,0,false,true]": "3 runs off that ball.",
+  "[3,0,true,true]": "3 runs and a wicket!",
+  "[4,0,false,true]": "4 runs off that ball.",
+  "[4,0,true,true]": "4 runs and a wicket!",
+  "[6,0,false,true]": "6 runs off that ball.",
+  "[6,0,true,true]": "6 runs and a wicket!"
+}

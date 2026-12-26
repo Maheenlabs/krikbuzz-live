@@ -23,7 +23,7 @@ The server uses port 3001 by default. `GET /api/health`, `GET /api/matches`, `GE
 | Authentication and admin simulation | Verified on local PostgreSQL |
 | Predictions and public leaderboard | Verified locally on PostgreSQL |
 | Fan chat | PostgreSQL and WebSocket tests passed with mocked moderation. Groq samples in Step 6B below. |
-| Commentary and Ask | Mock adapter and local fallback verified. Bounded Groq samples passed. |
+| Commentary and Ask | All 13 demo outcomes seeded. Ask verified on bounded samples. |
 
 ## AI usage log
 
@@ -35,7 +35,8 @@ The server uses port 3001 by default. `GET /api/health`, `GET /api/matches`, `GE
 | 2026-12-26 | Codex implemented M4, exercised race conditions, settlement and replay on PostgreSQL and inspected the public panel. | Check signed-in interaction and deployed latency. |
 | 2026-12-26 | Codex built fan chat, tested the adapter with a local mock and checked the anonymous browser panel. | Verify classification quality and availability with a real provider. |
 | 2026-12-26 | Codex built the commentary queue, grounded Ask and UI, ran mock provider tests and checked offline answers in the browser. | Verify real provider and budget separately. |
-| 2026-12-26 | Codex checked Groq samples, added strict moderation output, database quotas and default-off commentary. | Real ALLOW used the earlier format. Strict ALLOW tested with mocks only. |
+| 2026-12-26 | Codex checked Groq samples, added strict moderation output, database quotas and default-off commentary. | Real ALLOW used the earlier format. Strict ALLOW pending at that stage. |
+| 2026-12-26 | Codex seeded and tested the exact outcome cache. Two Groq batches and a real strict ALLOW check passed. | Reused wording is deliberately constrained. |
 
 ## Accounts and permissions
 
@@ -73,7 +74,7 @@ The PostgreSQL integration suite uses a local HTTP mock and overrides provider s
 
 POST /api/matches/:id/ask accepts {"question":"Who is the top scorer?"} and returns {"answer":"..."}. This public endpoint recognizes a limited set of current innings questions about score, wickets, run rate and top scorer. It refuses unknown wording and missing facts. Simulated batter numbers identify players within one innings. Historical deliveries without batter identities cannot support a top scorer answer.
 
-The shared Chat Completions adapter selects between two prevalidated lines. Commentary marked “Score summary” is deterministic fallback. With no key the worker immediately stores that fallback. Enabling a key later affects new jobs only. Ask can still return calculated statistics. Chat stays closed without a valid moderation verdict.
+The shared Chat Completions adapter selects between two prevalidated lines. Commentary marked “Score summary” is deterministic fallback. The worker uses validated cached lines even without credentials. Ask can still return calculated statistics. Chat stays closed without a valid moderation verdict.
 
 ### Proposed provider and budget
 
@@ -104,6 +105,16 @@ All seven completions returned HTTP 200. Groq reported x-ratelimit-limit-request
 | Wicket, exact candidate |110|31|94|1h26m24s|7782|1.635s|
 | Abuse, strict JSON BLOCK |165|25|93|1h40m48s|7804|1.47s|
 
-Total 1,023 tokens. Strict JSON ALLOW passed locally with a mock only. See [Groq API](https://console.groq.com/docs/api-reference), [structured outputs](https://console.groq.com/docs/structured-outputs) and [limits](https://console.groq.com/docs/rate-limits).
+Total 1,023 tokens. Strict JSON ALLOW was later confirmed in the cache verification below. See [Groq API](https://console.groq.com/docs/api-reference), [structured outputs](https://console.groq.com/docs/structured-outputs) and [limits](https://console.groq.com/docs/rate-limits).
 
-Keep AI_COMMENTARY_ENABLED=false (default). The worker stores local score summaries. At one delivery every three seconds, 28,800 calls/day exceeds this account's 100 by 288 times. The app limits all provider traffic sharing one PostgreSQL database to 80 requests and 80,000 tokens per rolling day and 8 requests and 7,000 tokens per rolling minute. Background calls stop at combined usage of 40 requests or 40,000 tokens/day and 3 requests or 3,000 tokens/minute. Chat and Ask share the remaining capacity. Quota exhaustion closes chat with 503 and retains local answers and score summaries. These are local guardrails, not a billing guarantee.
+The live worker now reads the cache only. At one delivery every three seconds, 28,800 calls/day exceeds this account's 100 by 288 times. The app limits all provider traffic sharing one PostgreSQL database to 80 requests and 80,000 tokens per rolling day and 8 requests and 7,000 tokens per rolling minute. Background calls stop at combined usage of 40 requests or 40,000 tokens/day and 3 requests or 3,000 tokens/minute. Chat and Ask share the remaining capacity. Quota exhaustion closes chat with 503 and retains local answers and score summaries. These are local guardrails, not a billing guarantee.
+
+## Outcome cache verification
+
+The simulator repeats after 5,916 deliveries (12 × 17 × 29). Legal deliveries score 0, 1, 2, 3, 4 or 6 bat runs, each with or without a wicket. The only illegal outcome adds one extra with zero bat runs and no wicket. This includes unusual simulator combinations such as six runs with a wicket.
+
+Groq GPT OSS 20B selected one constrained line per outcome in two HTTP 200 batches (7 lines / 611 tokens and 6 lines / 525 tokens). The corrected strict JSON chat check returned ALLOW (HTTP 200, 180 tokens). Three calls used 1,316 tokens. The last response reported 90 requests remaining. No live commentary calls are needed for the current demo.
+
+“Cached AI” means reuse of model-selected wording for identical facts, not fresh generation per ball. One line per outcome means repeated wording. New combinations, missing entries and invalid text get a deterministic “Score summary”. No generic label is inferred for an illegal ball beyond its stored facts.
+
+The validated seed in server/lines.json loads into PostgreSQL at startup. For new supported outcomes, update the simulator period and approved phrases, then run node --env-file=.env server/fill.js against the same configured database as the app. It fills up to seven missing lines in one budgeted background request, or makes zero calls if complete. Retry manually after quota recovery. Local fills persist in that database. Past summaries stay unchanged.

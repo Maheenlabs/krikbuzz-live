@@ -1,3 +1,4 @@
+import {initializeCache,lookup} from './cache.js';
 import express from 'express';
 import { pool, getMatch } from './db.js';
 import { grounded } from './provider.js';
@@ -39,12 +40,14 @@ export async function ask(id,question) {
 }
 
 export async function installAI(app,publish) {
+  await initializeCache(pool);
   // The job becomes visible to workers only when its ball commits.
   await pool.query(`
     CREATE TABLE IF NOT EXISTS commentary (
       match_id text,seq bigint,attempts integer DEFAULT 0,
       available timestamptz DEFAULT now(),line text, fallback boolean,
       PRIMARY KEY(match_id,seq), FOREIGN KEY(match_id,seq) REFERENCES balls(match_id,seq));
+    ALTER TABLE commentary ADD COLUMN IF NOT EXISTS cached boolean NOT NULL DEFAULT false;
     CREATE INDEX IF NOT EXISTS pending_lines ON commentary(available) WHERE line IS NULL;
     CREATE OR REPLACE FUNCTION enqueue_line() RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN
@@ -61,7 +64,7 @@ export async function installAI(app,publish) {
     res.json({answer:await ask(req.params.id,q)});
   });
   app.get('/api/matches/:id/commentary',async(req,res)=>{
-    const {rows}=await pool.query(`SELECT seq::int,line,fallback FROM commentary
+    const {rows}=await pool.query(`SELECT seq::int,line,fallback,cached FROM commentary
       WHERE match_id=$1 AND line IS NOT NULL ORDER BY seq DESC LIMIT 50`,[req.params.id]);
     res.json({lines:rows});
   });
@@ -74,24 +77,13 @@ export async function installAI(app,publish) {
       FROM candidate k JOIN balls b USING(match_id,seq)
       WHERE c.match_id=k.match_id AND c.seq=k.seq RETURNING b.*,c.attempts`);
     if(!job) return false;
-    const lines = linesForBall(job);
     const keys = [job.match_id,job.seq,job.attempts];
-    let line, fallback=false;
-    try {
-      if(process.env.AI_COMMENTARY_ENABLED!=='true' || job.attempts>3) throw Error('Lease expired');
-      line=await grounded(lines,true);
-    } catch {
-      if(process.env.AI_COMMENTARY_ENABLED==='true' && job.attempts<3 && process.env.MODERATION_API_KEY) {
-        await pool.query(`UPDATE commentary SET available=now()+$3::int*interval '1 second'
-          WHERE match_id=$1 AND seq=$2 AND attempts=$3 AND line IS NULL`,keys);
-        return true;
-      }
-      line=lines[0];
-      fallback=true;
-    }
-    const saved=await pool.query(`UPDATE commentary SET line=$4,fallback=$5
+    const cached = await lookup(pool,job);
+    const fallback = !cached;
+    const line = cached ?? linesForBall(job)[0];
+    const saved=await pool.query(`UPDATE commentary SET line=$4,fallback=$5,cached=NOT $5
       WHERE match_id=$1 AND seq=$2 AND attempts=$3 AND line IS NULL`,[...keys,line,fallback]);
-    if(saved.rowCount) publish({type:'commentary',matchId:job.match_id,seq:Number(job.seq),line,fallback});
+    if(saved.rowCount) publish({type:'commentary',matchId:job.match_id,seq:Number(job.seq),line,fallback,cached:!fallback});
     return true;
   }
   async function poll() {

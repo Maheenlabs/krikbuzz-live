@@ -109,7 +109,7 @@ function App() {
         <span className="ball-no">#{ball.seq}</span>
         <span>{ball.wicket ? 'Wicket!' : ball.legal ? `${ball.batRuns + ball.extraRuns} run${ball.batRuns + ball.extraRuns === 1 ? '' : 's'}` : 'Extra · illegal ball'}</span>
         <small className="commentary">{lines[ball.seq] ?
-          (lines[ball.seq].fallback ? 'Score summary · ' : '') + lines[ball.seq].line :
+          (lines[ball.seq].fallback ? 'Score summary · ' : lines[ball.seq].cached ? 'Cached AI · ' : '') + lines[ball.seq].line :
           lineError ? 'Commentary unavailable' : 'Commentary pending…'}</small>
         <small>Over {ball.over + 1}</small>
       </li>)}</ol> : <p className="empty">The next delivery will appear here.</p>}
