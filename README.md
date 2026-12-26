@@ -6,7 +6,15 @@ Read cached commentary or ask about statistics from the current innings.
 
 [Repository](https://github.com/Maheenlabs/krikbuzz-live) · [Architecture](ARCHITECTURE.md) · [Contract and checklist](REQUIREMENTS.md)
 
-**Release status** Local verification complete. A hosted URL and incognito test are pending.
+**Release status** [Live demo](https://krikbuzzlive.hostless.app) · Anonymous smoke and M3 checks passed on 2026-12-26 UTC.
+
+## Hosted verification
+
+- **Public access and score (M2, M7)** — Health returned HTTP 200 with `{"status":"ok"}`. In a fresh Edge session without signing in at 375 px, the scoreboard showed Live and advanced from 69/1 (5.3 overs, RR 12.55) to 70/1 (5.5, RR 12.00). Both rates agree with legal balls. Page width stayed 375 px. Matches, balls, leaderboard, chat history and commentary GETs returned 200.
+- **Live delivery (M3)** — One Windows machine, 50 concurrent anonymous connections to `/ws?matchId=demo&since=863` over WSS, 40 s hard stop. After all received 865, each received 866–868 in order at roughly 2.5 s per ball. 150/150 arrivals, zero gaps, duplicates, socket errors or observed threshold failures. Per-ball maximum delivery bounds were 451.1, 508.8 and 685.7 ms (rounded up).
+- **Timing** — Laptop receipt time minus PostgreSQL transaction timestamp ranged from −6067 to −5847 ms due to clock skew. Those differences cannot measure latency. Instead, four staggered no-cache GETs to `/api/matches` per measured ball bracketed the score change. For each arrival, subtract the monotonic send time of the last read returning the previous sequence from the socket callback time. Assuming fresh reads from the same primary as in the reviewed code, that read began before commit. This bounds commit-to-receipt time from above, including extra time before commit. Rounded to the nearest 0.1 ms, the bounds had a nearest-rank p95 of **597.1 ms** and a maximum of **685.7 ms**. Across 150 arrivals, the delay from the first client to receive each ball had a p95 of 137.9 ms and a maximum of 199.6 ms. This short, single-location test did not measure screen rendering time.
+- **Replay** — One client disconnected after 868 while 49 received 869 and 870. Reconnecting with `since=868` recovered both in order within 1.21 s including handshake, then received live 871. Sequences and timestamps matched `GET /api/matches/demo/balls?since=868` with no omissions or repeats.
+- **Scope** — Hostless served the UI, API and WebSocket on one origin. JS and CSS filenames matched the local build. Reviewed production code uses PORT on 0.0.0.0 and a PostgreSQL advisory lock for simulator ownership. Supabase is operator-reported. Public checks cannot confirm private settings, deployed SHA, instance count, billing or future uptime. No production writes or model calls were requested. Auth/roles, prediction settlement, chat moderation and AI grounding (M1, M4–M6) retain their earlier test evidence only. Full accessibility and sustained load were outside this smoke test.
 
 ## Setup and production
 
@@ -25,7 +33,7 @@ Read cached commentary or ask about statistics from the current innings.
 
 ## Submission gates
 
-Before submitting, check the hosted link in incognito, rerun 50-client timing and reconnect on that link, and arrange uptime through Jan 31. Submit the repository, app URL and three lines above by Dec 27 at 11:59 PM IST. Confirm dashboard dates. Review the AI log and be ready to explain replay, grounding and scale. Optional Redis scaling, innings summaries, notifications, offline PWA and voice are outside this release.
+Arrange uptime through Jan 31. Submit the repository, app URL and three lines above by Dec 27 at 11:59 PM IST. Confirm dashboard dates. Review the AI log and be ready to explain replay, grounding and scale. Optional Redis scaling, innings summaries, notifications, offline PWA and voice are outside this release.
 
 
 ## Feature status
@@ -54,6 +62,7 @@ Before submitting, check the hosted link in incognito, rerun 50-client timing an
 | 2026-12-26 | Codex seeded and tested the exact outcome cache. Two Groq batches and a real strict ALLOW check passed. | Reused wording is deliberately constrained. |
 | 2026-12-26 | Codex redesigned the mobile match centre, reviewed Edge screenshots and tested signed-in flows, a simulated quota error and offline replay. | Check physical phones and assistive technology before release. |
 | 2026-12-26 | Codex prepared production startup and single-instance protection, checked fresh storage, audited contracts and scanned history. | Hosted availability, public latency and submission remain pending. |
+| 2026-12-26 | Codex verified public reads, anonymous mobile score updates, 50-client delivery and replay on Hostless. | Explain clock skew and the fresh-read assumption behind the latency bounds. |
 
 ## Accounts and permissions
 
