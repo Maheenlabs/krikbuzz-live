@@ -3,7 +3,10 @@ import { createServer } from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
 import { getBalls, getMatch, initialize, pool, writeDemoBall } from './db.js';
 
+import { installAuth } from './auth.js';
 const app = express();
+await initialize();
+await installAuth(app, simulate);
 const server = createServer(app);
 app.use(express.static('dist'));
 const sockets = new Set();
@@ -28,7 +31,7 @@ app.get('/api/matches/:id/balls', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 app.use((error, _req, res, _next) => {
-  console.error(error);
+  if (error.status >= 400 && error.status < 500) return res.status(error.status).json({error:'Invalid request body.'});
   res.status(500).json({ error: 'Internal server error' });
 });
 
@@ -91,13 +94,18 @@ function broadcast(ball) {
   }
 }
 
-await initialize();
+async function simulate() {
+  const ball = await writeDemoBall();
+  broadcast(ball);
+  return ball;
+}
+
 const interval = Math.min(3000, Math.max(100, Number(process.env.DEMO_INTERVAL_MS) || 2500));
 let running = false;
 setInterval(async () => {
   if (running) return;
   running = true;
-  try { broadcast(await writeDemoBall()); }
+  try { await simulate(); }
   catch (error) { console.error('Simulator error', error); }
   finally { running = false; }
 }, interval);

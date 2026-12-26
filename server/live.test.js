@@ -23,6 +23,7 @@ test('isolated PostgreSQL demo', { skip: !process.env.TEST_DATABASE_URL, timeout
   };
   const balls = async since => (await api('matches/demo/balls?since=' + since)).balls;
   const match = async () => (await api('matches')).matches.find(m => m.id === 'demo');
+  const adminCredentials = {email:'admin@example.test',password:crypto.randomUUID()};
   let child;
   const sockets = [];
   t.after(() => {
@@ -31,6 +32,7 @@ test('isolated PostgreSQL demo', { skip: !process.env.TEST_DATABASE_URL, timeout
   });
   async function start(interval) {
     child = spawn(process.execPath, ['server/index.js'], {env: {...process.env,
+      DEMO_ADMIN_EMAIL:adminCredentials.email, DEMO_ADMIN_PASSWORD:adminCredentials.password,
       PGOPTIONS: '-c search_path=' + schema, PORT: port, DATABASE_URL: process.env.TEST_DATABASE_URL, DEMO_INTERVAL_MS: interval},
       stdio: ['ignore','pipe','inherit']});
     await Promise.race([once(child.stdout,'data'), once(child,'exit').then(() => assert.fail('startup failed'))]);
@@ -55,6 +57,34 @@ test('isolated PostgreSQL demo', { skip: !process.env.TEST_DATABASE_URL, timeout
   await until(() => first.events.length >= 3);
   first.socket.terminate();
   await once(first.socket,'close');
+  await t.test('signup, login, unique email and server roles', async () => {
+    async function post(path,body,status,token) {
+      const response = await fetch('http://127.0.0.1:' + port + '/api/' + path,{
+        method:'POST', headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
+        body:JSON.stringify(body)
+      });
+      assert.equal(response.status,status);
+      return response.json();
+    }
+    const credentials = {email:'fan@example.test',password:crypto.randomUUID()};
+    await post('auth/signup',credentials,400);
+    const fan = await post('auth/signup',{...credentials,name:'Sam',role:'admin'},200);
+    assert.equal(fan.user.role,'fan');
+    assert.deepEqual(Object.keys(fan.user).sort(),['email','id','name','role']);
+    await post('auth/signup',{...credentials,name:'Sam',email:' FAN@example.test '},409);
+    await post('auth/login',{...credentials,password:crypto.randomUUID()},401);
+    const login = await post('auth/login',credentials,200);
+    assert.deepEqual(login.user,fan.user);
+    const route = 'matches/demo/simulate';
+    await post(route,{},403,login.token);
+    await post(route,{},401,'bad');
+    const admin = await post('auth/login',adminCredentials,200);
+    assert.equal(admin.user.role,'admin');
+    const changed = (admin.token[0]==='a'?'b':'a') + admin.token.slice(1);
+    await post(route,{},401,changed);
+    const ball = await post(route,{},200,admin.token);
+    assert.deepEqual((await balls(ball.seq-1))[0],ball);
+  });
   const cursor = first.events.at(-1).ball.seq;
   await until(async () => (await match()).seq >= 79);
   const snapshot = await match();

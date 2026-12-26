@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-Live cricket match centre. This first slice shows a continuously simulated `demo` match with a persistent score, ball feed, public REST replay, and WebSocket replay. Auth, predictions, chat, and AI are planned but not implemented.
+Live cricket match centre. This first slice shows a continuously simulated `demo` match with a persistent score, ball feed, public REST replay, and WebSocket replay. Fans can sign up and log in while following the match.
 
 ## Local setup
 
@@ -20,7 +20,8 @@ The server uses port 3001 by default. `GET /api/health`, `GET /api/matches`, `GE
 | Persistent demo balls and score | Verified across app restart and cycle rollover |
 | Public match list, ball replay, WebSocket replay | Verified locally with 50 clients |
 | Responsive scoreboard and latest balls | Live updates confirmed in browser |
-| Auth, predictions, chat, AI, leaderboard | Planned |
+| Authentication and admin simulation | Verified on local PostgreSQL |
+| Predictions, chat, AI, leaderboard | Planned |
 
 ## AI usage log
 
@@ -28,9 +29,20 @@ The server uses port 3001 by default. `GET /api/health`, `GET /api/matches`, `GE
 | --- | --- | --- |
 | 2026-12-26 | Codex drafted requirements, architecture, first-slice server/client code, and tests from the supplied challenge brief. | Review contract assumptions, cricket scoring scope, deployment, and all code before submission. |
 | 2026-12-26 | Codex ran PostgreSQL integration tests, fixed a duplicate feed entry race at startup, served the built UI from Express and checked live browser updates. | Repeat timing tests on the deployed link. |
+| 2026-12-26 | Codex implemented M1, tested authentication and role checks against PostgreSQL, and inspected the account forms in the browser. | Review admin configuration before deployment. |
+
+## Accounts and permissions
+
+Open **Log in or sign up**. POST /api/auth/signup accepts email, password and name. POST /api/auth/login accepts email and password. Both return {token,user}. Signup always creates a fan. Email is trimmed and lowercased. Names must be nonblank and at most 80 characters. Passwords require 8–128 characters and are stored with individually salted scrypt hashes.
+
+Send Authorization: Bearer <token> to POST /api/matches/demo/simulate to append and broadcast one extra delivery. Missing or invalid tokens return 401 and fans receive 403. Public scores and replay need no account. Session tokens expire after 12 hours. PostgreSQL stores only their SHA-256 digests. The UI keeps the token in memory so refreshing requires another login.
+
+Set DEMO_ADMIN_EMAIL and DEMO_ADMIN_PASSWORD privately in the server environment before starting the app. Use a fresh address and a unique random password of 16–128 characters. Both blank disables admin access. Startup refuses to promote an existing fan or overwrite a password. Choose a new address to replace the demo admin. Never put credentials in client variables or source control.
 
 ## Local verification
 
 Set TEST_DATABASE_URL privately to a disposable PostgreSQL database with schema creation rights and run npm test with port 3199 free. The database test skips when this variable is absent. It creates and removes its own schema and uses the app's startup SQL. Run npm run build before npm run server to serve the UI directly from Express.
+
+The M1 run passed all five tests, including auth, replay, 50 clients and wide/no-ball scoring. The original scoreboard run follows.
 
 On Dec 26, temporary Windows PostgreSQL binaries from @embedded-postgres/windows-x64 (19.0.0-beta.20) ran the three passing tests. Health, matches and ball history worked anonymously. All 79 recorded balls survived an application restart. The reconnecting socket replayed 76 missed balls before live updates. Across three live balls and 50 local sockets, all 150 messages arrived in order. Both p95 and maximum were 7 ms from PostgreSQL transaction start to receipt. Public network latency remains untested.

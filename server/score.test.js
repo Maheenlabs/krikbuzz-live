@@ -16,3 +16,10 @@ test('demo illegal ball does not advance the over', () => {
   const ball = demoDelivery(11, 17);
   assert.deepEqual(ball, { legal: false, batRuns: 0, extraRuns: 1, wicket: false, over: 1 });
 });
+
+test('wide and no-ball with four bat runs keep the same legal count', () => {
+  const wide = nextScore({runs:5,wickets:0,legalBalls:5}, {legal:false,batRuns:0,extraRuns:1});
+  assert.equal(wide.runs,6);
+  const noBall = nextScore(wide,{legal:false,batRuns:4,extraRuns:1});
+  assert.deepEqual(noBall,{runs:11,wickets:0,legalBalls:5,overs:'0.5',runRate:13.2});
+});

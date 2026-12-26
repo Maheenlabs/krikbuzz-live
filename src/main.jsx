@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './style.css';
+import Account from './Account.jsx';
 
 function App() {
   const [match, setMatch] = useState(null);
@@ -56,6 +57,7 @@ function App() {
 
   return <main>
     <header><span className="brand">Krikbuzz <strong>Live</strong></span><span className="status" role="status">{status}</span></header>
+    <Account />
     <section className="hero" aria-labelledby="match-title">
       <div className="eyebrow">DEMO MATCH · INNINGS {match?.innings ?? '—'} · CYCLE {match?.cycleId ?? '—'}</div>
       <h1 id="match-title">Live match centre</h1>
