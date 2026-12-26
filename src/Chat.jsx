@@ -34,14 +34,14 @@ export default function Chat({session,messages,setMessages,connection}) {
         headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.token},
         body:JSON.stringify({text})});
       const result = await response.json();
-      if(!response.ok) { setNotice(result.error); return; }
+      if(!response.ok) { setNotice(response.status===503?'Moderation unavailable or quota reached. Your message was not sent. Try again later.':result.error); return; }
       setMessages(current=>mergeChat(current,[result]));
       setText('');
       setNotice('Message sent.');
     } catch { setNotice('Could not confirm delivery. Check chat before retrying.'); }
     finally { setPending(false); }
   }
-  return <section className="feed account chat" aria-labelledby="chat-title">
+  return <section id="chat" className="feed account chat" aria-labelledby="chat-title">
     <h2 id="chat-title">Fan chat</h2>
     {history && <p role="status">{history} {history.includes('unavailable') &&
       <button onClick={()=>setRetry(n=>n+1)}>Retry</button>}</p>}
@@ -57,7 +57,7 @@ export default function Chat({session,messages,setMessages,connection}) {
         readOnly={pending} maxLength={500} aria-describedby="chat-limit"/></label>
       <small id="chat-limit">{text.length}/500 · Up to 5 attempts per 10 seconds. Messages are moderated before posting.</small>
       <button disabled={pending || !text.trim()}>Send</button>
-      <span role="status">{notice}</span>
+      <span role="status" className={notice && !pending && notice!=="Message sent." ? "warning" : ""}>{notice}</span>
     </form> : <p>Log in as a fan to send messages.</p>}
   </section>;
 }

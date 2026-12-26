@@ -37,6 +37,7 @@ The server uses port 3001 by default. `GET /api/health`, `GET /api/matches`, `GE
 | 2026-12-26 | Codex built the commentary queue, grounded Ask and UI, ran mock provider tests and checked offline answers in the browser. | Verify real provider and budget separately. |
 | 2026-12-26 | Codex checked Groq samples, added strict moderation output, database quotas and default-off commentary. | Real ALLOW used the earlier format. Strict ALLOW pending at that stage. |
 | 2026-12-26 | Codex seeded and tested the exact outcome cache. Two Groq batches and a real strict ALLOW check passed. | Reused wording is deliberately constrained. |
+| 2026-12-26 | Codex redesigned the mobile match centre, reviewed Edge screenshots and tested signed-in flows, a simulated quota error and offline replay. | Check physical phones and assistive technology before release. |
 
 ## Accounts and permissions
 
@@ -118,3 +119,13 @@ Groq GPT OSS 20B selected one constrained line per outcome in two HTTP 200 batch
 “Cached AI” means reuse of model-selected wording for identical facts, not fresh generation per ball. One line per outcome means repeated wording. New combinations, missing entries and invalid text get a deterministic “Score summary”. No generic label is inferred for an illegal ball beyond its stored facts.
 
 The validated seed in server/lines.json loads into PostgreSQL at startup. For new supported outcomes, update the simulator period and approved phrases, then run node --env-file=.env server/fill.js against the same configured database as the app. It fills up to seven missing lines in one budgeted background request, or makes zero calls if complete. Retry manually after quota recovery. Local fills persist in that database. Past summaries stay unchanged.
+
+## M7 match centre
+
+Use the sticky navigation to jump to the score, feed, predictions, leaderboard, chat or Ask. The field illustration is decorative. The last six deliveries run from oldest to newest, with W for wickets and Ex for extras. The feed lists the newest ball first. Press Escape to close the account panel. Sign out clears this page's in-memory session. The server token expires independently.
+
+The page retains the last score while disconnected and requests missed sequences when connectivity returns. A fresh offline load requires network access. Moderation outages and quota errors leave the unsent draft in place.
+
+Local Edge checks used a temporary PostgreSQL database and a mock model. At 320, 375, 768 and 1366 CSS pixels both anonymous and signed-in layouts had zero document overflow. Navigation links measured at least 44 × 44 CSS pixels. Signup and login used keyboard controls. Prediction, chat, quota refusal, Ask and 5.6 seconds of simulated network loss passed. The browser recovered from sequence 34 through 36 without gaps. Screenshots were reviewed. This was a desktop browser simulation without a physical phone or screen reader.
+
+The production build and 13 automated tests passed. All 150 local live messages reached 50 clients with a maximum delay of 9 ms, and replay restored 76 missed balls.

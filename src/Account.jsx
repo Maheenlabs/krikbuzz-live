@@ -24,9 +24,9 @@ export default function Account({session,setSession}) {
     }
   }
   const title = signup ? 'Create account' : 'Log in';
-  return <details className="account">
-    <summary>{session ? session.user.name + ' · ' + session.user.role : 'Log in or sign up'}</summary>
-    {session ? <p role="status">Signed in as {session.user.email} ({session.user.role})</p> :
+  return <details className="account" id="account" onKeyDown={e=>{if(e.key==="Escape"){e.currentTarget.open=false;e.currentTarget.querySelector("summary").focus();}}}>
+    <summary>{session ? session.user.name + ' · ' + session.user.role : 'Log in'}</summary>
+    {session ? <div className="profile"><p role="status">Signed in as {session.user.email} ({session.user.role})</p><button onClick={()=>setSession(null)}>Sign out on this page</button></div> :
       <form onSubmit={submit} aria-label={title}>
         {signup && <label>Name<input name="name" autoComplete="name" required maxLength={80}/></label>}
         <label>Email<input type="email" name="email" autoComplete="email" required maxLength={254}/></label>

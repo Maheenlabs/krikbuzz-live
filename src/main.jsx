@@ -15,6 +15,14 @@ function mergeLines(previous,lines) {
   return Object.fromEntries(Object.entries(next).slice(-50));
 }
 
+import Field from './Field.jsx';
+
+function Mark({ball}) {
+  const runs=ball.batRuns+ball.extraRuns;
+  const label=ball.wicket?'W':!ball.legal?'Ex':runs;
+  return <b className={'mark m'+label}>{label}</b>;
+}
+
 function App() {
   const [lines,setLines]=useState({});
   const [lineError,setLineError]=useState(false);
@@ -33,7 +41,7 @@ function App() {
     return ()=>controller.abort();
   },[connection]);
   const [balls, setBalls] = useState([]);
-  const [status, setStatus] = useState('Loading live match…');
+  const [status, setStatus] = useState('Connecting…');
 
   useEffect(() => {
     let stopped = false;
@@ -42,6 +50,7 @@ function App() {
     let lastSeq = 0;
     const connect = () => {
       if (stopped) return;
+      if (!navigator.onLine) { setStatus('Offline'); return; }
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
       ws = new WebSocket(`${protocol}//${location.host}/ws?matchId=demo&since=${lastSeq}`);
       ws.onopen = () => { setStatus('Live'); reconnected(n=>n+1); refreshBoard(n=>n+1); };
@@ -60,25 +69,26 @@ function App() {
         lastSeq = ball.seq;
         setBalls(current => [ball, ...current].slice(0, 12));
         fetch('/api/matches').then(r => r.json()).then(data => {
-          if (!stopped) setMatch(current => {
+          if (!stopped && ws.readyState===1) setMatch(current => {
             const incoming = data.matches.find(item => item.id === 'demo');
             return !current || (incoming && incoming.seq >= current.seq) ? incoming : current;
           });
-        }).catch(() => setStatus('Reconnecting…'));
+        }).catch(() => ws.close());
       };
       ws.onclose = () => {
         if (stopped) return;
-        setStatus('Reconnecting…');
+        setStatus(navigator.onLine?'Reconnecting…':'Offline');
         timer = setTimeout(connect, 1000);
       };
       ws.onerror = () => ws.close();
     };
-    fetch('/api/matches').then(r => {
+    const start = () => fetch('/api/matches').then(r => {
       if (!r.ok) throw new Error('Match unavailable');
       return r.json();
     }).then(data => {
       if (stopped) return;
       const demo = data.matches.find(item => item.id === 'demo');
+      if(!demo) throw Error();
       setMatch(demo);
       lastSeq = demo?.seq || 0;
       return fetch(`/api/matches/demo/balls?since=${Math.max(0, lastSeq - 12)}`);
@@ -87,34 +97,79 @@ function App() {
       // Anything newer than the snapshot arrives via socket replay.
       setBalls(data.balls.filter(ball => ball.seq <= lastSeq).reverse());
       connect();
-    }).catch(() => setStatus('Unable to load match. Refresh to retry.'));
-    return () => { stopped = true; clearTimeout(timer); ws?.close(); };
+    }).catch(() => {
+      if(stopped) return;
+      setStatus(navigator.onLine?'Unavailable':'Offline');
+      timer=setTimeout(start,4000);
+    });
+    const offline=()=>{setStatus('Offline');ws?.close();};
+    const online=()=>{
+      if(!ws || ws.readyState===WebSocket.CLOSED) {
+        clearTimeout(timer);
+        if(ws) connect(); else start();
+      }
+    };
+    window.addEventListener('offline',offline);
+    window.addEventListener('online',online);
+    start();
+    return () => {
+      window.removeEventListener('offline',offline);
+      window.removeEventListener('online',online);
+      stopped = true; clearTimeout(timer); ws?.close(); };
   }, []);
 
-  return <main>
-    <header><span className="brand">Krikbuzz <strong>Live</strong></span><span className="status" role="status">{status}</span></header>
-    <Account session={session} setSession={setSession} />
-    <section className="hero" aria-labelledby="match-title">
-      <div className="eyebrow">DEMO MATCH · INNINGS {match?.innings ?? '—'} · CYCLE {match?.cycleId ?? '—'}</div>
-      <h1 id="match-title">Live match centre</h1>
-      {match ? <><div className="score" aria-live="polite">{match.runs}<span>/</span>{match.wickets}</div>
-        <div className="stats"><span>Overs <strong>{match.overs}</strong></span><span>Run rate <strong>{match.runRate.toFixed(2)}</strong></span></div></>
-        : <p>Waiting for the scoreboard…</p>}
-    </section>
-    {match?.next && <Predictions session={session} match={match} revision={revision} />}
-    <Ask />
-    <Chat session={session} messages={messages} setMessages={setMessages} connection={connection}/>
-    <section className="feed" aria-labelledby="feed-title"><div className="section-head"><h2 id="feed-title">Ball by ball</h2><span>Latest first</span></div>
-      {balls.length ? <ol>{balls.map(ball => <li key={ball.seq}>
-        <span className="ball-no">#{ball.seq}</span>
-        <span>{ball.wicket ? 'Wicket!' : ball.legal ? `${ball.batRuns + ball.extraRuns} run${ball.batRuns + ball.extraRuns === 1 ? '' : 's'}` : 'Extra · illegal ball'}</span>
-        <small className="commentary">{lines[ball.seq] ?
-          (lines[ball.seq].fallback ? 'Score summary · ' : lines[ball.seq].cached ? 'Cached AI · ' : '') + lines[ball.seq].line :
-          lineError ? 'Commentary unavailable' : 'Commentary pending…'}</small>
-        <small>Over {ball.over + 1}</small>
-      </li>)}</ol> : <p className="empty">The next delivery will appear here.</p>}
-    </section>
-  </main>;
-}
 
+  return <>
+    <a className="skip" href="#score">Skip to score</a>
+    <header><div className="wrap bar">
+      <div className="brand"><i aria-hidden="true"/>Krikbuzz <strong>Live</strong></div>
+      <Account session={session} setSession={setSession}/>
+    </div></header>
+    <nav aria-label="Match centre"><div className="wrap">
+      {[['score','Score'],['balls','Feed'],['predict','Predict'],['ranks','Leaderboard'],['chat','Chat'],['ask','Ask']].map(([id,label])=>
+        <a href={'#'+id} key={id}>{label}</a>)}
+    </div></nav>
+    <main className="wrap">
+      <div className="intro" id="score" tabIndex={-1}><h1>Match centre</h1>
+        <span className={'status '+(status==='Live'?'live':'')} role="status">{status}</span>
+      </div>
+      {status!=='Live' && <p role="status">{match?'Showing the last received score. Reconnecting automatically.':'Waiting for match data. Retrying automatically.'}</p>}
+      <section className="hero" aria-label="Demo match score">
+        <Field/>
+        <div className="summary">
+          <div className="eyebrow">Demo match · 12 overs</div>
+          {match ? <>
+            <div className="score" aria-live="polite" aria-atomic="true">
+              <span aria-hidden="true">{match.runs}<em>/</em>{match.wickets}</span>
+              <span className="sr">{match.runs} runs for {match.wickets} wickets after {match.overs} overs</span>
+            </div>
+            <div className="stats"><div>Overs<b>{match.overs}</b></div><div>Run rate<b>{match.runRate.toFixed(2)}</b></div><div>Innings<b>{match.innings}</b></div></div>
+          </> : <p>Loading score…</p>}
+        </div>
+        <div className="recent"><strong>Last six</strong>
+          {balls.length ? balls.slice(0,6).reverse().map(ball=><Mark key={ball.seq} ball={ball}/>) : 'Waiting for play'}
+        </div>
+      </section>
+      <div className="columns">
+        <section id="balls" className="feed" aria-labelledby="feed-title">
+          <div className="section-head"><h2 id="feed-title">Ball by ball</h2><small>Latest first</small></div>
+          {balls.length ? <ol>{balls.map(ball=><li key={ball.seq}>
+            <Mark ball={ball}/>
+            <div><strong>{ball.wicket?'Wicket':!ball.legal?'Extra':ball.batRuns===0?'Dot ball':ball.batRuns===1?'1 run':ball.batRuns+' runs'}</strong>
+              <small>Over {ball.over+1} · #{ball.seq}</small>
+              <p>{lines[ball.seq]?.line ?? (lineError?'Commentary unavailable':'Commentary pending…')}
+                {lines[ball.seq] && <small>{lines[ball.seq].fallback?'Score summary':lines[ball.seq].cached?'Cached AI':'AI'}</small>}
+              </p>
+            </div>
+          </li>)}</ol> : <p>{match?'Waiting for the first delivery.':'Loading deliveries…'}</p>}
+        </section>
+        <div className="side">
+          {match?.next ? <Predictions session={session} match={match} revision={revision}/> : <section id="predict" className="feed">Waiting for predictions and ranks…</section>}
+          <Chat session={session} messages={messages} setMessages={setMessages} connection={connection}/>
+          <Ask/>
+        </div>
+      </div>
+    </main>
+  </>;
+}
 createRoot(document.getElementById('root')).render(<App />);

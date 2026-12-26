@@ -13,11 +13,11 @@ export default function Ask() {
         method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({question})
       });
       const result=await response.json();
-      setAnswer(result.answer ?? result.error);
+      setAnswer(response.status===429 || response.status===503 ? 'Answers are temporarily unavailable. Try again later.' : result.answer ?? result.error);
     } catch { setAnswer('Could not load match facts. Try again.'); }
     finally { setBusy(false); }
   }
-  return <section className="account feed chat">
+  return <section id="ask" className="account feed chat">
     <h2>Ask the match</h2>
     <form onSubmit={submit}>
       <label>Current innings<input name="question" required maxLength={300}

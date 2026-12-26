@@ -34,12 +34,12 @@ export default function Predictions({match,session,revision}) {
     } catch { setError('Could not confirm your pick. Check the saved picks below.'); }
     finally { refresh(n=>n+1); setBusy(false); }
   }
-  return <section className="feed picks" aria-label="Predictions and leaderboard">
+  return <section id="predict" className="feed picks" aria-label="Predictions and leaderboard">
     <h2>Predict the runs</h2>
     <p role="status">Innings {innings} · Over {over+1} · {picked ? 'Pick saved' : 'Open until the first delivery'}</p>
     {session?.user.role==='fan' ?
       <div role="group" aria-label="Choose a runs bucket">
-        {['0-5','6-10','11+'].map(bucket=><button key={bucket} disabled={!data || busy || !!picked}
+        {['0-5','6-10','11+'].map(bucket=><button key={bucket} disabled={offline || !data || busy || !!picked}
           aria-pressed={picked?.bucket===bucket} onClick={()=>predict(bucket)}>{bucket}</button>)}
       </div> : <p>Log in as a fan to predict.</p>}
     <p>One pick per over. Earn 10 points for an exact match or 3 for a neighboring bucket.</p>
@@ -49,8 +49,8 @@ export default function Predictions({match,session,revision}) {
       Innings {p.innings} · Over {p.over+1} · {p.bucket} runs · {p.points!==null ?
         'Settled · +'+p.points+' pts' : p===picked ? 'Saved' : 'Locked'}
     </p>)}</div>
-    <h2>Leaderboard</h2>
-    {!data ? <p>Loading scores…</p> : !data.leaderboard.length ? <p>Ranks appear after a predicted over ends.</p> :
+    <h2 id="ranks">Leaderboard</h2>
+    {offline && !data ? <p>Scores unavailable.</p> : !data ? <p>Loading scores…</p> : !data.leaderboard.length ? <p>Ranks appear after a predicted over ends.</p> :
       <ol aria-label="Fan rankings">{data.leaderboard.map(row=><li key={row.id}>
         <strong>#{row.rank}</strong><span>{row.name}</span>{row.points} pts
       </li>)}</ol>}
