@@ -8,3 +8,11 @@
 .account button:first-of-type {background:#a5f365;color:#09161b;font-weight:700}
 .account :focus-visible {outline:3px solid #ffd787;outline-offset:3px}
 .account [role=alert] {color:#ffbbb2}
+.picks h2 {font-size:1.2rem}
+.picks p {color:#bed4d6;line-height:1.5}
+.picks button {padding:12px;background:#193c36;color:#ceffae;border:1px solid #80bd69;border-radius:10px;font:inherit;cursor:pointer}
+.picks [role=group] {display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.picks button:disabled {cursor:default;opacity:.65}
+.picks button[aria-pressed=true] {background:#a5f365;color:#09161b;opacity:1}
+.picks button:focus-visible {outline:3px solid #ffd787;outline-offset:3px}
+.picks li span {overflow-wrap:anywhere}

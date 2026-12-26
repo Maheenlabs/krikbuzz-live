@@ -1,3 +1,4 @@
+import { leaderboard } from './predictions.js';
 import express from 'express';
 import { createServer } from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
@@ -95,8 +96,12 @@ function broadcast(ball) {
 }
 
 async function simulate() {
-  const ball = await writeDemoBall();
+  const {ball,completed} = await writeDemoBall();
   broadcast(ball);
+  if (completed) {
+    const message = JSON.stringify({type:'leaderboard', leaderboard:await leaderboard(pool,'demo')});
+    for (const ws of sockets) if (!ws.replaying && ws.readyState === WebSocket.OPEN) ws.send(message);
+  }
   return ball;
 }
 

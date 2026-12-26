@@ -1,3 +1,4 @@
+import { target, settle } from './predictions.js';
 import pg from 'pg';
 import { nextScore, demoDelivery } from './score.js';
 
@@ -28,7 +29,7 @@ export function scoreFromRow(row) {
   const legalBalls = Number(row.legal_balls);
   const runs = Number(row.runs);
   return {
-    id: row.id, cycleId: Number(row.cycle_id), innings: Number(row.innings_no),
+    id: row.id, cycleId: Number(row.cycle_id), innings: Number(row.cycle_id),
     seq: Number(row.last_seq), runs, wickets: Number(row.wickets), legalBalls,
     overs: `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`,
     runRate: legalBalls ? Number((runs * 6 / legalBalls).toFixed(2)) : 0,
@@ -38,7 +39,7 @@ export function scoreFromRow(row) {
 export function ballFromRow(row) {
   return {
     type: 'ball', matchId: row.match_id, seq: Number(row.seq),
-    cycleId: Number(row.cycle_id), innings: Number(row.innings_no),
+    cycleId: Number(row.cycle_id), innings: Number(row.cycle_id),
     over: Number(row.over_no), legal: row.legal,
     batRuns: row.bat_runs, extraRuns: row.extra_runs, wicket: row.wicket,
     createdAt: row.created_at,
@@ -46,8 +47,8 @@ export function ballFromRow(row) {
 }
 
 export async function getMatch(id) {
-  const result = await pool.query('SELECT * FROM matches WHERE id=$1', [id]);
-  return result.rows[0] ? scoreFromRow(result.rows[0]) : null;
+  const result = await pool.query('SELECT m.*, b.over_no FROM matches m LEFT JOIN balls b ON b.match_id=m.id AND b.seq=m.last_seq WHERE m.id=$1', [id]);
+  return result.rows[0] ? {...scoreFromRow(result.rows[0]), next:target(Number(result.rows[0].cycle_id),result.rows[0].over_no ?? -1)} : null;
 }
 
 export async function getBalls(id, since, through = Number.MAX_SAFE_INTEGER) {
@@ -74,18 +75,21 @@ export async function writeDemoBall() {
     const inserted = await client.query(
       `INSERT INTO balls(match_id,seq,cycle_id,innings_no,over_no,legal,bat_runs,extra_runs,wicket)
        VALUES('demo',$1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-      [seq, cycleId, row.innings_no, delivery.over, delivery.legal,
+      [seq, cycleId, cycleId, delivery.over, delivery.legal,
         delivery.batRuns, delivery.extraRuns, delivery.wicket],
     );
     // The demo loops after twelve legal overs. Sequence never resets.
     await client.query(
       `UPDATE matches SET last_seq=$1, cycle_id=$2, innings_no=$3,
        runs=$4,wickets=$5,legal_balls=$6 WHERE id='demo'`,
-      [seq, cycleId, row.innings_no,
+      [seq, cycleId, cycleId,
         score.runs, score.wickets, score.legalBalls],
     );
+    const completed = delivery.legal && score.legalBalls % 6 === 0;
+    if (completed)
+      await settle(client,'demo',cycleId,delivery.over);
     await client.query('COMMIT');
-    return ballFromRow(inserted.rows[0]);
+    return {ball:ballFromRow(inserted.rows[0]),completed};
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;

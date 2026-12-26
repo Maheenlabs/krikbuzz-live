@@ -20,7 +20,7 @@ Source: challenge brief and submission checklist supplied in this conversation. 
 
 Access assumption approved for this build: `GET /api/matches`, `GET /api/matches/:id/balls`, `GET /api/matches/:id/leaderboard`, and `/ws` are public reads. Predictions and chat require a bearer token; simulator control requires an admin token. Authentication for Ask is a design choice to settle when that feature is built. Exact HTTP error shapes and most read response shapes are unspecified; use consistent structured errors internally.
 
-Prediction assumption approved for later implementation: only the next eligible over in the current innings/cycle accepts predictions. Its first delivery locks it, even if that delivery is a wide or no-ball. An immutable cycle identifier and innings identifier distinguish later demo loops; uniqueness and settlement keys include both. These are implementation assumptions because the brief leaves cycle representation open.
+M4 prediction policy: only the next unstarted over accepts predictions, including over 0 of the next innings during the final over. Its first delivery locks it, even if that delivery is a wide or no-ball. An immutable cycle identifier and innings identifier distinguish later demo loops; uniqueness and settlement keys include both. These are implementation assumptions because the brief leaves cycle representation open.
 
 ## Mandatory behavior
 

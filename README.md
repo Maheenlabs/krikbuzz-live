@@ -21,7 +21,8 @@ The server uses port 3001 by default. `GET /api/health`, `GET /api/matches`, `GE
 | Public match list, ball replay, WebSocket replay | Verified locally with 50 clients |
 | Responsive scoreboard and latest balls | Live updates confirmed in browser |
 | Authentication and admin simulation | Verified on local PostgreSQL |
-| Predictions, chat, AI, leaderboard | Planned |
+| Predictions and public leaderboard | Verified locally on PostgreSQL |
+| Chat and AI | Planned |
 
 ## AI usage log
 
@@ -30,6 +31,7 @@ The server uses port 3001 by default. `GET /api/health`, `GET /api/matches`, `GE
 | 2026-12-26 | Codex drafted requirements, architecture, first-slice server/client code, and tests from the supplied challenge brief. | Review contract assumptions, cricket scoring scope, deployment, and all code before submission. |
 | 2026-12-26 | Codex ran PostgreSQL integration tests, fixed a duplicate feed entry race at startup, served the built UI from Express and checked live browser updates. | Repeat timing tests on the deployed link. |
 | 2026-12-26 | Codex implemented M1, tested authentication and role checks against PostgreSQL, and inspected the account forms in the browser. | Review admin configuration before deployment. |
+| 2026-12-26 | Codex implemented M4, exercised race conditions, settlement and replay on PostgreSQL and inspected the public panel. | Check signed-in interaction and deployed latency. |
 
 ## Accounts and permissions
 
@@ -46,3 +48,11 @@ Set TEST_DATABASE_URL privately to a disposable PostgreSQL database with schema 
 The M1 run passed all five tests, including auth, replay, 50 clients and wide/no-ball scoring. The original scoreboard run follows.
 
 On Dec 26, temporary Windows PostgreSQL binaries from @embedded-postgres/windows-x64 (19.0.0-beta.20) ran the three passing tests. Health, matches and ball history worked anonymously. All 79 recorded balls survived an application restart. The reconnecting socket replayed 76 missed balls before live updates. Across three live balls and 50 local sockets, all 150 messages arrived in order. Both p95 and maximum were 7 ms from PostgreSQL transaction start to receipt. Public network latency remains untested.
+
+## Predicting an over
+
+Sign in as a fan and select one bucket. The API uses the next object from GET /api/matches. POST /api/matches/:id/predictions accepts {innings,over,bucket} with a bearer token. Buckets are strings 0-5, 6-10 and 11+. The API counts overs from zero and the UI counts from one. Each 12-over cycle is one unique innings. During the final over, the next pick targets the following innings. A saved choice is final. Invalid input returns 400, missing authentication 401, non-fans 403 and duplicates or closed targets 409.
+
+GET /api/matches/:id/leaderboard returns {leaderboard,mine}. Rankings accumulate across cycles. Ties share rank and skip the following places. Only authenticated readers receive their own last three picks. After six legal deliveries the server totals all runs including extras and awards 10 for exact, 3 for adjacent or 0 otherwise. The socket publishes type leaderboard with standings. Replay carries balls only and the client refreshes standings on reconnect.
+
+The M4 local run passed seven tests including concurrent requests, an illegal opener, repeated settlement, ranking ties, replay and 150 socket deliveries (7 ms p95, 8 ms maximum).

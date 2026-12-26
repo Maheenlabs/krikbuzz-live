@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 
-export default function Account() {
+export default function Account({session,setSession}) {
   const [signup, setSignup] = useState(false);
-  const [session, setSession] = useState(null);
+
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function submit(event) {

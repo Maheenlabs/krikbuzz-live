@@ -3,7 +3,11 @@ import { createRoot } from 'react-dom/client';
 import './style.css';
 import Account from './Account.jsx';
 
+import Predictions from './Predictions.jsx';
+
 function App() {
+  const [session,setSession] = useState(null);
+  const [revision,refreshBoard] = useState(0);
   const [match, setMatch] = useState(null);
   const [balls, setBalls] = useState([]);
   const [status, setStatus] = useState('Loading live match…');
@@ -17,9 +21,10 @@ function App() {
       if (stopped) return;
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
       ws = new WebSocket(`${protocol}//${location.host}/ws?matchId=demo&since=${lastSeq}`);
-      ws.onopen = () => setStatus('Live');
+      ws.onopen = () => { setStatus('Live'); refreshBoard(n=>n+1); };
       ws.onmessage = event => {
         const ball = JSON.parse(event.data);
+        if (ball.type === 'leaderboard') refreshBoard(n=>n+1);
         if (ball.type !== 'ball' || ball.seq <= lastSeq) return;
         lastSeq = ball.seq;
         setBalls(current => [ball, ...current].slice(0, 12));
@@ -57,7 +62,7 @@ function App() {
 
   return <main>
     <header><span className="brand">Krikbuzz <strong>Live</strong></span><span className="status" role="status">{status}</span></header>
-    <Account />
+    <Account session={session} setSession={setSession} />
     <section className="hero" aria-labelledby="match-title">
       <div className="eyebrow">DEMO MATCH · INNINGS {match?.innings ?? '—'} · CYCLE {match?.cycleId ?? '—'}</div>
       <h1 id="match-title">Live match centre</h1>
@@ -65,6 +70,7 @@ function App() {
         <div className="stats"><span>Overs <strong>{match.overs}</strong></span><span>Run rate <strong>{match.runRate.toFixed(2)}</strong></span></div></>
         : <p>Waiting for the scoreboard…</p>}
     </section>
+    {match?.next && <Predictions session={session} match={match} revision={revision} />}
     <section className="feed" aria-labelledby="feed-title"><div className="section-head"><h2 id="feed-title">Ball by ball</h2><span>Latest first</span></div>
       {balls.length ? <ol>{balls.map(ball => <li key={ball.seq}>
         <span className="ball-no">#{ball.seq}</span>

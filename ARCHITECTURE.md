@@ -69,3 +69,7 @@ Use integer runs and legal-ball counts. Display overs as `floor(legal_balls/6).(
 | Server-side prediction lock | Fair under concurrent submissions | Requires serialized match writes, which may limit simulator throughput. |
 
 At 100,000 fans, socket connection memory and outbound bandwidth are likely to fail first, followed by hot match fan-out and reconnect query load. Scale hubs horizontally, use Redis notification fan-out, bound per-client queues, shard connection load, and index `(match_id, seq)` for replay. Measure before optimizing. A single Postgres instance remains the durable replay authority until load data warrants partitioning.
+
+## M4 implementation
+
+The demo has one innings per cycle. Its public innings ID equals cycle_id, including when reading older ball rows. The predictions primary key is (match_id, innings, over_no, user_id). Under the same match row lock used by the simulator, read the last committed delivery by sequence. Only the following over is eligible, even when the last delivery was illegal. Wrap over 11 to over 0 of the next innings. A transaction settling the sixth legal delivery updates only rows with null points before commit. Repeated settlement cannot increment totals. Rank settled totals across cycles with SQL RANK. The hub broadcasts after commit. The public read restores state after a missed broadcast.

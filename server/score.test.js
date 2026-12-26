@@ -23,3 +23,10 @@ test('wide and no-ball with four bat runs keep the same legal count', () => {
   const noBall = nextScore(wide,{legal:false,batRuns:4,extraRuns:1});
   assert.deepEqual(noBall,{runs:11,wickets:0,legalBalls:5,overs:'0.5',runRate:13.2});
 });
+
+import { points, target } from './predictions.js';
+test('bucket edges and cycle rollover',()=>{
+  for(const [runs,expected] of [[0,[10,3,0]],[5,[10,3,0]],[6,[3,10,3]],[10,[3,10,3]],[11,[0,3,10]]])
+    assert.deepEqual(['0-5','6-10','11+'].map(b=>points(runs,b)),expected);
+  assert.deepEqual(target(3,11),{innings:4,over:0});
+});

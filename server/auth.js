@@ -1,5 +1,6 @@
 import { randomBytes, scrypt, timingSafeEqual, createHash } from 'node:crypto';
 import { promisify } from 'node:util';
+import { installPredictions } from './predictions.js';
 import express from 'express';
 import { pool } from './db.js';
 
@@ -72,11 +73,17 @@ export async function installAuth(app, simulate) {
       return res.status(401).json({error:'Incorrect email or password.'});
     await issue(res,user);
   });
-  app.post('/api/matches/:id/simulate', async (req,res) => {
+  async function identify(req) {
     const token = /^Bearer ([a-f0-9]{64})$/.exec(req.get('authorization') ?? '')?.[1];
     const user = token && (await pool.query(
-      'SELECT role,email FROM sessions JOIN users ON users.id=user_id WHERE digest=$1 AND expires_at>now()',
+      'SELECT users.id,role,email FROM sessions JOIN users ON users.id=user_id WHERE digest=$1 AND expires_at>now()',
       [digest(token)])).rows[0];
+    return user;
+  }
+  app.use('/api/matches/:id/predictions',express.json({limit:'2kb'}));
+  await installPredictions(app,pool,identify);
+  app.post('/api/matches/:id/simulate', async (req,res) => {
+    const user = await identify(req);
     if (!user) return res.status(401).json({error:'Sign in required.'});
     if (user.role !== 'admin' || user.email !== admin)
       return res.status(403).json({error:'Admin required.'});

@@ -1,3 +1,4 @@
+import { settle } from './predictions.js';
 import pg from 'pg';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -46,12 +47,17 @@ test('isolated PostgreSQL demo', { skip: !process.env.TEST_DATABASE_URL, timeout
     assert.fail('timed out');
   }
   function watch(since) {
-    const events = [];
+    const events = [], boards = [];
     const socket = new WebSocket('ws://127.0.0.1:' + port + '/ws?matchId=demo&since=' + since);
     sockets.push(socket);
-    socket.on('message', raw => events.push({ball: JSON.parse(raw), time: Date.now()}));
-    return {socket,events};
+    socket.on('message', raw => {
+      const ball = JSON.parse(raw);
+      if (ball.type === 'leaderboard') boards.push(ball.leaderboard);
+      else events.push({ball,time:Date.now()});
+    });
+    return {socket,events,boards};
   }
+  let tokens, adminToken;
   await start(110);
   const first = watch(0);
   await until(() => first.events.length >= 3);
@@ -80,6 +86,10 @@ test('isolated PostgreSQL demo', { skip: !process.env.TEST_DATABASE_URL, timeout
     await post(route,{},401,'bad');
     const admin = await post('auth/login',adminCredentials,200);
     assert.equal(admin.user.role,'admin');
+    adminToken = admin.token;
+    tokens = [login.token];
+    for (let i=1;i<=3;i++) tokens.push((await post('auth/signup',
+      {...credentials,email:'fan'+i+'@example.test',name:'Fan '+i},200)).token);
     const changed = (admin.token[0]==='a'?'b':'a') + admin.token.slice(1);
     await post(route,{},401,changed);
     const ball = await post(route,{},200,admin.token);
@@ -120,4 +130,45 @@ test('isolated PostgreSQL demo', { skip: !process.env.TEST_DATABASE_URL, timeout
   t.diagnostic(JSON.stringify({persisted:history.length, missed:missed.length, deliveries:delays.length,
     p95ms:delays[142],maxMs:delays.at(-1)}));
   assert.ok(delays.at(-1)<1000);
+  await t.test('prediction races, illegal opener, settlement, broadcast and tied ranks', async ()=>{
+    const post = (body,token,action='predictions') => fetch('http://127.0.0.1:3199/api/matches/demo/'+action,{
+      method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)
+    });
+    const next = (await match()).next;
+    const pick = {...next,bucket:'0-5'};
+    assert.equal((await post(pick,'bad')).status,401);
+    assert.equal((await post(pick,adminToken)).status,403);
+    assert.equal((await post({...pick,bucket:'5'},tokens[0])).status,400);
+    assert.equal((await post({...pick,over:next.over+1},tokens[0])).status,409);
+    const race = await Promise.all([post(pick,tokens[0]),post(pick,tokens[0])]);
+    assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
+    for(const [i,bucket] of ['6-10','11+','11+'].entries())
+      assert.equal((await post({...next,bucket},tokens[i+1])).status,200);
+    const advance = async()=> (await post({},adminToken,'simulate')).json();
+    let ball;
+    do { ball=await advance(); } while(ball.over!==next.over);
+    assert.equal((await post(pick,tokens[0])).status,409);
+    while((await match()).legalBalls < (next.over+1)*6) await advance();
+    await until(()=>back.boards.some(board=>board.length===4));
+    const board = (await api('matches/demo/leaderboard')).leaderboard;
+    assert.deepEqual(back.boards.at(-1),board);
+    const personal = await fetch('http://127.0.0.1:3199/api/matches/demo/leaderboard',
+      {headers:{Authorization:'Bearer '+tokens[2]}});
+    assert.deepEqual((await personal.json()).mine,[{...next,bucket:'11+',points:10}]);
+    assert.deepEqual((await api('matches/demo/leaderboard')).mine,[]);
+    assert.deepEqual(board.map(r=>[r.rank,r.points]),[[1,10],[1,10],[3,3],[4,0]]);
+    await db.query('SET search_path TO '+schema);
+    assert.equal(await settle(db,'demo',next.innings,next.over),0);
+    // Drive to a real illegal opening ball with no legal deliveries in its over.
+    for(let i=0;i<115;i++) {
+      const before = (await match()).next;
+      const b = await advance();
+      if(!b.legal && before.over===b.over && before.innings===b.innings) {
+        assert.equal((await post({...before,bucket:'11+'},tokens[0])).status,409);
+        assert.deepEqual((await api('matches/demo/leaderboard')).leaderboard,board);
+        return;
+      }
+    }
+    assert.fail('no illegal opener');
+  });
 });
