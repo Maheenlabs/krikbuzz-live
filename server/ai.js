@@ -12,7 +12,7 @@ export function linesForBall(b) {
 }
 
 const refusal = "I can't answer that from the recorded match data.";
-async function ask(id,question) {
+export async function ask(id,question) {
   const q = question.trim().toLowerCase().replace(/[?.!]$/, '').replace(/\s+/g,' ');
   const top = /^(who is the |who's the |who is |)top (run )?scorer$/.test(q);
   const score = /^(what is the |what's the |)(current )?score$/.test(q);
@@ -78,10 +78,10 @@ export async function installAI(app,publish) {
     const keys = [job.match_id,job.seq,job.attempts];
     let line, fallback=false;
     try {
-      if(job.attempts>3) throw Error('Lease expired');
-      line=await grounded(lines);
+      if(process.env.AI_COMMENTARY_ENABLED!=='true' || job.attempts>3) throw Error('Lease expired');
+      line=await grounded(lines,true);
     } catch {
-      if(job.attempts<3 && process.env.MODERATION_API_KEY) {
+      if(process.env.AI_COMMENTARY_ENABLED==='true' && job.attempts<3 && process.env.MODERATION_API_KEY) {
         await pool.query(`UPDATE commentary SET available=now()+$3::int*interval '1 second'
           WHERE match_id=$1 AND seq=$2 AND attempts=$3 AND line IS NULL`,keys);
         return true;

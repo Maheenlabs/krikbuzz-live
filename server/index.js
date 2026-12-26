@@ -6,7 +6,9 @@ import { getBalls, getMatch, initialize, pool, writeDemoBall } from './db.js';
 
 import { installAuth } from './auth.js';
 const app = express();
+import {initializeBudget} from './budget.js';
 await initialize();
+await initializeBudget();
 import { installAI } from './ai.js';
 function publish(event) {
   const payload = JSON.stringify(event);

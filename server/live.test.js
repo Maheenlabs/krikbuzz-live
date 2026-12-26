@@ -34,7 +34,8 @@ test('isolated PostgreSQL demo', { skip: !process.env.TEST_DATABASE_URL, timeout
       return res.end(JSON.stringify({choices:[{finish_reason:'stop',message:{content}}]}));
     }
     if(text==='timeout') return;
-    const content = text==='You disgusting idiot' ? 'BLOCK' : text==='invalid' ? '?' : 'ALLOW';
+    const decision = text==='You disgusting idiot' ? 'BLOCK' : text==='invalid' ? '?' : 'ALLOW';
+    const content = JSON.stringify({decision});
     res.end(JSON.stringify({choices:[{finish_reason:'stop',message:{content}}]}));
   });
   mock.listen(0,'127.0.0.1');
@@ -55,7 +56,8 @@ test('isolated PostgreSQL demo', { skip: !process.env.TEST_DATABASE_URL, timeout
   async function start(interval) {
     child = spawn(process.execPath, ['server/index.js'], {env: {...process.env,
       DEMO_ADMIN_EMAIL:adminCredentials.email, DEMO_ADMIN_PASSWORD:adminCredentials.password,
-      MODERATION_URL:'http://127.0.0.1:'+mock.address().port, MODERATION_MODEL:'mock',
+      NODE_ENV:'test',AI_COMMENTARY_ENABLED:'true',
+      MODERATION_URL:'http://127.0.0.1:'+mock.address().port, MODERATION_MODEL:'openai/gpt-oss-20b',
       MODERATION_API_KEY:crypto.randomUUID(), MODERATION_TIMEOUT_MS:'500',
       PGOPTIONS: '-c search_path=' + schema, PORT: port, DATABASE_URL: process.env.TEST_DATABASE_URL, DEMO_INTERVAL_MS: interval},
       stdio: ['ignore','pipe','inherit']});

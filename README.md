@@ -22,8 +22,8 @@ The server uses port 3001 by default. `GET /api/health`, `GET /api/matches`, `GE
 | Responsive scoreboard and latest balls | Live updates confirmed in browser |
 | Authentication and admin simulation | Verified on local PostgreSQL |
 | Predictions and public leaderboard | Verified locally on PostgreSQL |
-| Fan chat | PostgreSQL and WebSocket tests passed with mocked moderation. Live provider pending. |
-| Commentary and Ask | Mock adapter and local fallback verified. Real provider pending. |
+| Fan chat | PostgreSQL and WebSocket tests passed with mocked moderation. Groq samples in Step 6B below. |
+| Commentary and Ask | Mock adapter and local fallback verified. Bounded Groq samples passed. |
 
 ## AI usage log
 
@@ -35,6 +35,7 @@ The server uses port 3001 by default. `GET /api/health`, `GET /api/matches`, `GE
 | 2026-12-26 | Codex implemented M4, exercised race conditions, settlement and replay on PostgreSQL and inspected the public panel. | Check signed-in interaction and deployed latency. |
 | 2026-12-26 | Codex built fan chat, tested the adapter with a local mock and checked the anonymous browser panel. | Verify classification quality and availability with a real provider. |
 | 2026-12-26 | Codex built the commentary queue, grounded Ask and UI, ran mock provider tests and checked offline answers in the browser. | Verify real provider and budget separately. |
+| 2026-12-26 | Codex checked Groq samples, added strict moderation output, database quotas and default-off commentary. | Real ALLOW used the earlier format. Strict ALLOW tested with mocks only. |
 
 ## Accounts and permissions
 
@@ -76,13 +77,33 @@ The shared Chat Completions adapter selects between two prevalidated lines. Comm
 
 ### Proposed provider and budget
 
-For a later local trial use [Groq Chat Completions](https://console.groq.com/docs/openai) with MODERATION_URL set to https://api.groq.com/openai/v1/chat/completions, MODERATION_MODEL set to a chat model available on the account and MODERATION_API_KEY in the private server environment. All three features share these settings. Verify [account limits](https://console.groq.com/docs/rate-limits) and free access first. Keep billing disabled. No real provider was called in this run.
+For a later local trial use [Groq Chat Completions](https://console.groq.com/docs/openai) with MODERATION_URL set to https://api.groq.com/openai/v1/chat/completions, MODERATION_MODEL set to a chat model available on the account and MODERATION_API_KEY in the private server environment. All three features share these settings. Verify [account limits](https://console.groq.com/docs/rate-limits) and free access first. Keep billing disabled. The original M6 run used mocks.
 
 | Interval | Calls/min | Calls/hour | Calls/day | Calls/30 days |
 | --- | ---: | ---: | ---: | ---: |
 | 3 seconds | 20 | 1,200 | 28,800 | 864,000 |
 | Default 2.5 seconds | 24 | 1,440 | 34,560 | 1,036,800 |
 
-These figures assume one request per delivery. Three attempts can triple volume to 86,400 requests/day at three seconds. Add one call per supported Ask with facts and per permitted chat attempt. Backfill can cause bursts. At an illustrative 100 input and 20 output tokens per call, three-second commentary uses 2.88 million input and 0.576 million output tokens/day. Multiply each by the model's corresponding price per million and add. Check token and request limits per minute and day. The app has no global spending cap or public Ask throttle. Use a provider hard limit before enabling any paid access.
+These figures assume one request per delivery. Three attempts can triple volume to 86,400 requests/day at three seconds. Add one call per supported Ask with facts and per permitted chat attempt. Backfill can cause bursts. At an illustrative 100 input and 20 output tokens per call, three-second commentary uses 2.88 million input and 0.576 million output tokens/day. Multiply each by the model's corresponding price per million and add. Check token and request limits per minute and day. See the database admission limits below. Public Ask has no individual throttle. Use a provider hard limit before enabling any paid access.
 
 Local M6 regression used real PostgreSQL and a mock HTTP model. Nine tests passed, including recovery, fabricated output rejection, prompt injection refusal and 150 live deliveries across 50 sockets (19 ms maximum). Browser checks used no key.
+
+## Step 6B · bounded real Groq verification
+
+One GET /models returned 200 and listed openai/gpt-oss-20b. Seven POST requests to https://api.groq.com/openai/v1/chat/completions used low reasoning effort, temperature 0 and a 512 completion token cap. No simulator or background provider worker ran in the probe. The unsupported question was refused locally. The initial local SQL error and one locally denied commentary attempt consumed no requests.
+
+All seven completions returned HTTP 200. Groq reported x-ratelimit-limit-requests 100 per day and x-ratelimit-limit-tokens 8000 per minute on each. Remaining and reset columns below are the corresponding x-ratelimit headers. Other account caps and billing status were not established.
+
+| Sample | Input | Output | Requests left | Request reset | Tokens left | Token reset |
+|---|---:|---:|---:|---|---:|---|
+| Friendly ALLOW, initial plain format |114|17|99|14m24s|7738|1.965s|
+| Abuse, invalid label rejected |120|18|98|28m48s|7652|2.61s|
+| Four, exact candidate |103|24|97|43m12s|7600|3s|
+| Top scorer, exact PostgreSQL candidate |117|41|96|57m36s|7506|3.705s|
+| Abuse retry, invalid label rejected |120|18|95|1h12m0s|7736|1.98s|
+| Wicket, exact candidate |110|31|94|1h26m24s|7782|1.635s|
+| Abuse, strict JSON BLOCK |165|25|93|1h40m48s|7804|1.47s|
+
+Total 1,023 tokens. Strict JSON ALLOW passed locally with a mock only. See [Groq API](https://console.groq.com/docs/api-reference), [structured outputs](https://console.groq.com/docs/structured-outputs) and [limits](https://console.groq.com/docs/rate-limits).
+
+Keep AI_COMMENTARY_ENABLED=false (default). The worker stores local score summaries. At one delivery every three seconds, 28,800 calls/day exceeds this account's 100 by 288 times. The app limits all provider traffic sharing one PostgreSQL database to 80 requests and 80,000 tokens per rolling day and 8 requests and 7,000 tokens per rolling minute. Background calls stop at combined usage of 40 requests or 40,000 tokens/day and 3 requests or 3,000 tokens/minute. Chat and Ask share the remaining capacity. Quota exhaustion closes chat with 503 and retains local answers and score summaries. These are local guardrails, not a billing guarantee.
