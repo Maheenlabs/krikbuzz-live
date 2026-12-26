@@ -54,14 +54,16 @@ async function run(context) {
   await page.evaluate(()=>window.recognition.onerror({error:'not-allowed'}));
   await page.getByText(/access denied/).waitFor();
   await mic.click();
-  await page.evaluate(()=>window.recognition.onresult({results:[[{transcript:'Score'}]]}));
-  assert.equal(await input.inputValue(),'Score');
+  await page.evaluate(()=>window.recognition.onresult({results:[[{transcript:'What’s the current score'}]]}));
+  assert.equal(await input.inputValue(),'What’s the current score');
   assert.deepEqual(posts,[]);
-  await input.fill('Current score?');
+  await input.fill('What’s the current score?!');
   const response = page.waitForResponse(r=>r.url().endsWith('/ask'));
   await page.locator('#ask button:not([type])').click();
-  assert.equal((await response).status(),200);
-  assert.deepEqual(posts,[['/api/matches/demo/ask',{question:'Current score?'}]]);
+  const reply = await response;
+  assert.equal(reply.status(),200);
+  assert.match((await reply.json()).answer,/Score — \d+\/\d+\./);
+  assert.deepEqual(posts,[['/api/matches/demo/ask',{question:'What’s the current score?!'}]]);
   for(const width of [320,375,768,1280]) {
     await page.setViewportSize({width,height:800});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);

@@ -77,7 +77,7 @@ export default function Ask() {
     <form onSubmit={submit}>
       <label>Current innings<input ref={input} name="question" required maxLength={300} readOnly={listening}
         placeholder="Who is the top scorer?" aria-describedby="topics" /></label>
-      <small id="topics">Try “Score”, “Wickets”, “Run rate” or “Top scorer”.</small>
+      <small id="topics">Ask about the score, wickets, overs, run rate, top scorer, last ball, fours, sixes or extras.</small>
       <small id="voice-info">{Recognition
         ? 'English voice input replaces your draft. Your browser may send audio to its speech service.'
         : 'Voice input is unavailable in this browser. Type your question above.'}</small>

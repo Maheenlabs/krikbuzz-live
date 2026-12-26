@@ -48,7 +48,8 @@ Arrange uptime through Jan 31. Submit the repository, app URL and three lines ab
 | Fan chat | PostgreSQL and WebSocket tests passed with mocked moderation. Groq samples in Step 6B below. |
 | Commentary and Ask | All 13 demo outcomes seeded. Ask verified on bounded samples. |
 | Offline PWA scorecard | Bonus branch only. Local Edge installability, offline reload and automatic recovery passed. |
-| Voice Ask | Bonus branch only. Simulated recognition, explicit submission and typed fallback passed. Real microphone unverified. |
+| Voice Ask | Bonus branch only. User confirmed real microphone transcription. Edited submission and typed fallback passed automated checks. |
+| Expanded Ask | Bonus branch only. Nine current-innings topics verified against temporary PostgreSQL. |
 
 ## Bonus features under review
 
@@ -58,7 +59,9 @@ Arrange uptime through Jan 31. Submit the repository, app URL and three lines ab
 
 **Voice Ask.** Select Use microphone, grant permission and speak one English question. The transcript replaces the draft. Edit it and press Ask or Enter to send it to the existing grounded endpoint. Cancel stops listening. Speech recognition depends on browser support, permission and sometimes network access. The browser may process audio remotely. The app adds no speech provider or API key. Typing remains available when recognition is missing or denied.
 
-**Local checks, 2026-12-27 IST.** Production build passed. All 14 Node tests passed against isolated PostgreSQL with mocked AI, including 150 local socket arrivals (p95 and maximum 7 ms), replay and score storage privacy. A temporary Edge profile reported no installability errors. Offline reload preserved the public score at 320 px, and the sequence advanced after reconnect. No horizontal overflow at 320, 375, 768 or 1280 px. Mock speech covered keyboard activation, cancellation, permission denial, editing and no POST before confirmation. Both confirmed and typed questions reached the local Ask route. Physical installation, microphone accuracy and mobile browser compatibility remain unverified.
+**Local checks, 2026-12-27 IST.** Production build passed. All 14 Node tests passed against isolated PostgreSQL with mocked AI, including 150 local socket arrivals (p95 and maximum 7 ms), replay and score storage privacy. A temporary Edge profile reported no installability errors. Offline reload preserved the public score at 320 px, and the sequence advanced after reconnect. No horizontal overflow at 320, 375, 768 or 1280 px. Mock speech covered keyboard activation, cancellation, permission denial, editing and no POST before confirmation. Both confirmed and typed questions reached the local Ask route. That automated run did not test physical installation, microphone accuracy or mobile browser compatibility.
+
+**Local preview recheck, 2026-12-27 IST.** Edge reported a secure localhost context and exposed speech recognition. API availability alone does not confirm microphone capture. In a separate browser session with no speech mock, typing “Who is the top scorer?” returned “Top scorer — Batter 2 (29 runs).” The local database supplied the answer with the provider key unset. Offline reload retained 49/0 after 4.1 overs at sequence 26. Reconnection restored Live at 27. All 14 regressions passed again. The unavailable-recognition test simulated a browser without the API and successfully submitted a typed question.
 
 To repeat the browser checks, serve the built app on loopback port 3198 with a disposable local database and provider keys unset. With Edge and optional `playwright-core` (tested with 1.66.1) available to Node, run `node scripts/check-bonus.cjs`. The script uses a temporary profile, simulated speech and local Ask requests.
 
@@ -78,6 +81,8 @@ To repeat the browser checks, serve the built app on loopback port 3198 with a d
 | 2026-12-26 | Codex prepared production startup and single-instance protection, checked fresh storage, audited contracts and scanned history. | Hosted availability, public latency and submission remain pending. |
 | 2026-12-26 | Codex verified public reads, anonymous mobile score updates, 50-client delivery and replay on Hostless. | Explain clock skew and the fresh-read assumption behind the latency bounds. |
 | 2026-12-27 | Codex added the offline scorecard and voice input on a separate branch, tested the build locally and corrected the offline indicator after an Edge reload. | Review cache boundaries, test real microphone permission and check installation on a phone before release. |
+| 2026-12-27 | Codex opened a localhost preview, checked typed Ask against disposable PostgreSQL and verified offline recovery in Edge. | Automated speech results use a mock. Record physical microphone results separately. |
+| 2026-12-27 | After the user confirmed real transcription but reported unsupported phrasing, Codex expanded Ask, added innings-specific fixtures and tested simulated speech through submission. | Real microphone results predate the parser changes. Model validation used a mock. |
 
 ## Accounts and permissions
 
@@ -113,7 +118,20 @@ The PostgreSQL integration suite uses a local HTTP mock and overrides provider s
 
 ## Commentary and Ask
 
-POST /api/matches/:id/ask accepts {"question":"Who is the top scorer?"} and returns {"answer":"..."}. This public endpoint recognizes a limited set of current innings questions about score, wickets, run rate and top scorer. It refuses unknown wording and missing facts. Simulated batter numbers identify players within one innings. Historical deliveries without batter identities cannot support a top scorer answer.
+POST /api/matches/:id/ask accepts {"question":"Who is the top scorer?"} and returns {"answer":"..."}. Ask one English question at a time. Typed and confirmed voice questions use the same parser. It accepts common contractions, punctuation and polite phrasing. Unknown wording, unrelated requests and missing facts receive the existing refusal.
+
+| Example | Calculation from the current innings |
+| --- | --- |
+| What’s the score right now? | Bat runs plus extras, with wickets lost |
+| How many wickets have fallen? | Count of wicket flags |
+| How many overs have been bowled? | Full groups of six legal balls plus remaining legal balls |
+| Current run rate? | Total runs × 6 divided by legal balls, unavailable before the first legal ball |
+| Who has scored the most runs? | Bat runs by simulated batter, including ties. Requires complete batter identities. |
+| What happened on the last ball? | Highest sequence, including illegal deliveries, with runs, extras and wicket flag |
+| How many fours? / How many sixes? | Separate counts of deliveries with four or six bat runs in this simulator |
+| How many extras so far? | Sum of extra runs. The records do not distinguish wides from no-balls. |
+
+**Bonus branch verification, 2026-12-27 IST.** The user confirmed real microphone transcription before the phrasing update. The updated production build and 15 tests passed locally. Isolated PostgreSQL fixtures covered empty innings, rollover, ties, incomplete batter data, illegal deliveries, unsupported requests, injection and fabricated mock output. The local 50-client check recorded 150 arrivals with p95 4 ms and maximum 5 ms. Edge simulated a transcript, edited punctuation and submitted a score question. Offline recovery and typed fallback passed. No new physical microphone or live model test was run for this revision.
 
 The shared Chat Completions adapter selects between two prevalidated lines. Commentary marked “Score summary” is deterministic fallback. The worker uses validated cached lines even without credentials. Ask can still return calculated statistics. Chat stays closed without a valid moderation verdict.
 

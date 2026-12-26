@@ -85,6 +85,10 @@ PostgreSQL inserts one commentary job per (match_id, seq) in the delivery transa
 
 The simulator stores the striker before applying runs, wicket replacement and over-end strike rotation. PostgreSQL groups current-cycle balls by batter. Extras count toward team totals only. Ask recognizes whole questions locally, includes tied leaders and refuses missing data. No raw question is sent to the model. Both features accept only exact candidate sentences constructed from the relevant data. This deliberately limits language variety. Invalid Ask output returns the calculated fact. Commentary falls back after bounded retries.
 
+### Ask on the bonus branch
+
+Typed input and reviewed speech transcripts follow the same POST route. The server normalizes case, punctuation and supported phrasing, then checks the whole question against nine allowed topics. A single PostgreSQL statement joins balls to the current match, cycle and innings. It calculates totals, tied leaders and the latest delivery in one snapshot, so a rollover cannot mix innings. Empty innings yield no row. Missing batter identities disable only the leader answer. The simulator records bat runs and extras separately but does not label the type of extra. Only precomputed answer choices reach the provider. A response outside that exact set or a provider failure returns the calculated answer.
+
 ## Step 6B admission control
 
 All provider calls reserve a row in ai_usage under a transaction advisory lock shared by PostgreSQL workers. Check both rolling windows before sending. Reserve UTF-8 prompt bytes plus 128 formatting tokens and 512 completion tokens, then replace with actual usage. Failed requests retain their estimate. The estimate is conservative for these prompts but is not a tokenizer. Separate databases and outside clients consume provider quota independently. The local loopback mock in test mode is exempt. Only explicit batch maintenance calls the commentary model. Groq GPT OSS 20B moderation requires a strict decision enum. Unrecognized replies fail closed.

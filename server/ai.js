@@ -1,3 +1,4 @@
+import {topicFor} from './questions.js';
 import {initializeCache,lookup} from './cache.js';
 import express from 'express';
 import { pool, getMatch } from './db.js';
@@ -13,30 +14,58 @@ export function linesForBall(b) {
 }
 
 const refusal = "I can't answer that from the recorded match data.";
-export async function ask(id,question) {
-  const q = question.trim().toLowerCase().replace(/[?.!]$/, '').replace(/\s+/g,' ');
-  const top = /^(who is the |who's the |who is |)top (run )?scorer$/.test(q);
-  const score = /^(what is the |what's the |)(current )?score$/.test(q);
-  const wickets = /^(how many wickets( have fallen)?|wickets)$/.test(q);
-  const rate = /^(what is the |what's the |)(current )?run rate$/.test(q);
-  if (!(top || score || wickets || rate)) return refusal;
+export async function ask(id, question) {
+  const topic = topicFor(question);
+  if (!topic) return refusal;
+
+  // One statement snapshot keeps totals, leaders and the last ball in the same innings.
   const {rows} = await pool.query(`
-    SELECT batter,sum(bat_runs)::int AS bat,sum(extra_runs)::int AS extras,
-      count(*) FILTER(WHERE legal)::int AS legal_count,
-      count(*) FILTER(WHERE wicket)::int AS outs
-    FROM balls WHERE match_id=$1 AND cycle_id=(SELECT cycle_id FROM matches WHERE id=$1)
-    GROUP BY batter ORDER BY bat DESC,batter`,[id]);
-  if (!rows.length || (top && rows.some(r=>!r.batter))) return refusal;
-  const runs = rows.reduce((n,r)=>n+r.bat+r.extras,0);
-  const lost = rows.reduce((n,r)=>n+r.outs,0);
-  const legal = rows.reduce((n,r)=>n+r.legal_count,0);
-  if (rate && !legal) return refusal;
-  const leaders = rows.filter(r=>r.bat===rows[0].bat).map(r=>r.batter);
-  const fact = top ? 'Top scorer' + (leaders.length>1?'s':'') + ' — ' + leaders.join(', ') + ' (' + rows[0].bat + ' runs).'
-    : score ? 'Score — ' + runs + '/' + lost + '.'
-    : rate ? 'Run rate — ' + (runs*6/legal).toFixed(2) + '.'
-    : 'Wickets lost — ' + lost + '.';
-  return grounded([fact,'This innings · '+fact]).catch(()=>fact);
+    WITH current_balls AS (
+      SELECT b.* FROM balls b JOIN matches m ON m.id=b.match_id
+        AND m.cycle_id=b.cycle_id AND m.innings_no=b.innings_no
+      WHERE m.id=$1
+    ), totals AS (
+      SELECT sum(bat_runs + extra_runs)::int AS runs, sum(extra_runs)::int AS extras,
+        count(*) FILTER (WHERE legal)::int AS legal_count,
+        count(*) FILTER (WHERE wicket)::int AS outs,
+        count(*) FILTER (WHERE bat_runs=4)::int AS fours,
+        count(*) FILTER (WHERE bat_runs=6)::int AS sixes,
+        bool_and(nullif(trim(batter),'') IS NOT NULL) AS known
+      FROM current_balls
+    ), batting AS (
+      SELECT batter, sum(bat_runs)::int AS bat FROM current_balls GROUP BY batter
+    )
+    SELECT totals.*, last_ball.*,
+      (SELECT max(bat) FROM batting) AS best,
+      ARRAY(SELECT batter FROM batting WHERE bat=(SELECT max(bat) FROM batting)
+            ORDER BY batter) AS leaders
+    FROM totals CROSS JOIN (
+      SELECT bat_runs, extra_runs, legal, wicket FROM current_balls ORDER BY seq DESC LIMIT 1
+    ) last_ball`, [id]);
+  const row = rows[0];
+  if (!row) return refusal;
+  const {runs, outs, legal_count:legal, leaders, best} = row;
+  let fact;
+  switch (topic) {
+    case 'top':
+      if (!row.known) return refusal;
+      fact = 'Top scorer' + (leaders.length > 1 ? 's' : '') + ' — ' + leaders.join(', ') +
+        ' (' + best + (best === 1 ? ' run).' : ' runs).');
+      break;
+    case 'score': fact = 'Score — ' + runs + '/' + outs + '.'; break;
+    case 'wickets': fact = 'Wickets lost — ' + outs + '.'; break;
+    case 'overs': fact = 'Overs — ' + Math.floor(legal / 6) + '.' + legal % 6 + '.'; break;
+    case 'rate':
+      if (!legal) return refusal;
+      fact = 'Run rate — ' + (runs * 6 / legal).toFixed(2) + '.';
+      break;
+    case 'latest': fact = 'Latest delivery — ' + linesForBall(row)[0]; break;
+    case 'fours': fact = 'Fours — ' + row.fours + '.'; break;
+    case 'sixes': fact = 'Sixes — ' + row.sixes + '.'; break;
+    case 'extras': fact = 'Extras — ' + row.extras + '.'; break;
+    default: return refusal;
+  }
+  return grounded([fact, 'This innings · ' + fact]).catch(() => fact);
 }
 
 export async function installAI(app,publish) {
