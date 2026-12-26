@@ -14,7 +14,8 @@ async function run(context) {
   });
   await page.addInitScript(() => {
     window.SpeechRecognition = class {
-      start() { window.recognition = this; }
+      start() { window.previous = window.recognition; window.recognition = this; this.onstart(); }
+      stop() { this.stopped = true; }
       abort() { this.onend(); }
     };
   });
@@ -45,16 +46,31 @@ async function run(context) {
   await page.locator('.status.live').waitFor();
   await page.waitForFunction(({key,seq})=>JSON.parse(localStorage.getItem(key)).seq>seq,{key,seq:saved.seq});
   console.log('Offline reload and automatic live recovery passed');
-  const mic = page.getByRole('button',{name:'Use microphone'});
+  const mic = page.getByRole('button',{name:/^(Use|Retry) microphone$/});
   const input = page.locator('#ask input');
   await mic.focus();
   await page.keyboard.press('Enter');
   await page.getByRole('button',{name:'Cancel listening'}).click();
   await mic.click();
-  await page.evaluate(()=>window.recognition.onerror({error:'not-allowed'}));
+  await page.evaluate(()=>{
+    window.recognition.onerror({error:'not-allowed'});
+    window.recognition.onend();
+  });
   await page.getByText(/access denied/).waitFor();
   await mic.click();
-  await page.evaluate(()=>window.recognition.onresult({results:[[{transcript:'What’s the current score'}]]}));
+  await page.evaluate(()=>{
+    window.previous.onend();
+    window.recognition.onaudiostart();
+    window.recognition.onspeechstart();
+    window.recognition.onresult({results:[{isFinal:false,0:{transcript:'What’s the'}}]});
+  });
+  await page.getByText(/Interim transcript/).waitFor();
+  await page.getByRole('button',{name:'Stop listening'}).click();
+  assert.ok(await page.evaluate(()=>window.recognition.stopped));
+  await page.evaluate(()=>{
+    window.recognition.onresult({results:[{isFinal:true,0:{transcript:'What’s the current score'}}]});
+    window.recognition.onend();
+  });
   assert.equal(await input.inputValue(),'What’s the current score');
   assert.deepEqual(posts,[]);
   await input.fill('What’s the current score?!');

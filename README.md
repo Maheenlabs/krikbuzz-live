@@ -48,7 +48,7 @@ Arrange uptime through Jan 31. Submit the repository, app URL and three lines ab
 | Fan chat | PostgreSQL and WebSocket tests passed with mocked moderation. Groq samples in Step 6B below. |
 | Commentary and Ask | All 13 demo outcomes seeded. Ask verified on bounded samples. |
 | Offline PWA scorecard | Bonus branch only. Local Edge installability, offline reload and automatic recovery passed. |
-| Voice Ask | Bonus branch only. User confirmed real microphone transcription. Edited submission and typed fallback passed automated checks. |
+| Voice Ask | Real speech produced drafts on public Chrome and local Chrome and Edge. The lifecycle fix is local only, awaiting review. |
 | Expanded Ask | Bonus branch only. Nine current-innings topics verified against temporary PostgreSQL. |
 
 ## Bonus features under review
@@ -57,7 +57,25 @@ Arrange uptime through Jan 31. Submit the repository, app URL and three lines ab
 
 `npm run build` generates a versioned service worker. Its six precached files are the public HTML, manifest, two icons, JS and CSS. It skips API traffic, authorization headers and non-GET requests. It never writes runtime responses. Local storage holds only runs, wickets, overs, run rate, innings, sequence and receipt time. No session, chat, audio, question or pending submission is saved by this feature.
 
-**Voice Ask.** Select Use microphone, grant permission and speak one English question. The transcript replaces the draft. Edit it and press Ask or Enter to send it to the existing grounded endpoint. Cancel stops listening. Speech recognition depends on browser support, permission and sometimes network access. The browser may process audio remotely. The app adds no speech provider or API key. Typing remains available when recognition is missing or denied.
+**Voice Ask.** On HTTPS or localhost, select Use microphone and grant permission. Wait for microphone capture, then speak one English question. The browser may process audio remotely. The app adds no speech provider or API key. Type instead if recognition is unavailable.
+
+### Voice fix under review
+
+Stop listening requests a final result. Cancel listening discards this attempt and preserves the previous draft. Interim words appear as the browser recognizes them. If only partial words arrive, the app labels them as partial and retains them for editing. A failed attempt without words leaves the previous draft intact. Review the question and press Ask or Enter to submit. Retry microphone starts a new attempt after the previous one finishes. A timeout releases the controls if the browser never ends the session.
+
+Permission alone cannot confirm working audio. Check the selected input, mute switch and system input level if capture fails or no speech is detected. Speech detected without text means the browser supplied no usable transcript. Network and service errors can occur even when typed Ask works. Recognition uses English (India) where supported. The permission indicator depends on browser support for permission queries.
+
+**Real microphone checks, 2026-12-27 IST.** One user-assisted attempt per environment used native recognition in temporary desktop profiles. All three reported a secure context, granted permission, audio capture, sound, speech, a final result after audio ended, and recognition end. Six audio input entries were visible after permission, which can include device aliases. The test observed event types and lengths without saving audio or transcript contents or submitting these questions.
+
+| Environment | Interim updates | Final draft length |
+| --- | ---: | ---: |
+| Public Chrome, existing release | 0 | 21 characters |
+| Local Chrome, fix branch | 7 | 17 characters |
+| Local Edge, fix branch | 2 | 22 characters |
+
+The intermittent empty result did not recur in these attempts. Lengths cannot establish transcription accuracy. The previous implementation ignored interim results, read only the first result and aborted on cancellation. These are potential loss paths. No specific device or provider failure was confirmed.
+
+**Automated checks.** Production build and 19 tests passed with temporary PostgreSQL. Mock recognition covered late results after Stop, cancellation, stale events, permission and service errors, no speech, capture failure, partial drafts and missing end events. Local Edge passed simulated speech editing, explicit submission, typed fallback, offline recovery and responsive width checks. No live paid provider test was performed.
 
 **Local checks, 2026-12-27 IST.** Production build passed. All 14 Node tests passed against isolated PostgreSQL with mocked AI, including 150 local socket arrivals (p95 and maximum 7 ms), replay and score storage privacy. A temporary Edge profile reported no installability errors. Offline reload preserved the public score at 320 px, and the sequence advanced after reconnect. No horizontal overflow at 320, 375, 768 or 1280 px. Mock speech covered keyboard activation, cancellation, permission denial, editing and no POST before confirmation. Both confirmed and typed questions reached the local Ask route. That automated run did not test physical installation, microphone accuracy or mobile browser compatibility.
 
@@ -83,6 +101,7 @@ To repeat the browser checks, serve the built app on loopback port 3198 with a d
 | 2026-12-27 | Codex added the offline scorecard and voice input on a separate branch, tested the build locally and corrected the offline indicator after an Edge reload. | Review cache boundaries, test real microphone permission and check installation on a phone before release. |
 | 2026-12-27 | Codex opened a localhost preview, checked typed Ask against disposable PostgreSQL and verified offline recovery in Edge. | Automated speech results use a mock. Record physical microphone results separately. |
 | 2026-12-27 | After the user confirmed real transcription but reported unsupported phrasing, Codex expanded Ask, added innings-specific fixtures and tested simulated speech through submission. | Real microphone results predate the parser changes. Model validation used a mock. |
+| 2026-12-27 | Codex instrumented temporary browser sessions for user-assisted speech checks, separated Stop from Cancel, added interim recovery and tested lifecycle failures with mocks. | The public site ran the original implementation. Review the local fix before deployment. |
 
 ## Accounts and permissions
 
