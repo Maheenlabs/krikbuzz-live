@@ -8,6 +8,13 @@ import Predictions from './Predictions.jsx';
 import Chat, {mergeChat} from './Chat.jsx';
 
 import Ask from './Ask.jsx';
+import {readScore, saveScore} from './scoreCache.js';
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {
+    console.warn('Offline app shell unavailable');
+  });
+}
 
 function mergeLines(previous,lines) {
   const next = {...previous};
@@ -30,7 +37,10 @@ function App() {
   const [connection,reconnected] = useState(0);
   const [session,setSession] = useState(null);
   const [revision,refreshBoard] = useState(0);
-  const [match, setMatch] = useState(null);
+  const [match, setMatch] = useState(readScore);
+  useEffect(() => {
+    if (match?.id === 'demo') saveScore(match);
+  }, [match]);
   useEffect(()=>{
     const controller=new AbortController();
     fetch('/api/matches/demo/commentary',{signal:controller.signal})
@@ -41,19 +51,29 @@ function App() {
     return ()=>controller.abort();
   },[connection]);
   const [balls, setBalls] = useState([]);
-  const [status, setStatus] = useState('Connecting…');
+  const [status, setStatus] = useState(navigator.onLine ? 'Connecting…' : 'Offline');
 
   useEffect(() => {
     let stopped = false;
     let ws;
     let timer;
     let lastSeq = 0;
+    let starting = false;
     const connect = () => {
       if (stopped) return;
       if (!navigator.onLine) { setStatus('Offline'); return; }
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
       ws = new WebSocket(`${protocol}//${location.host}/ws?matchId=demo&since=${lastSeq}`);
-      ws.onopen = () => { setStatus('Live'); reconnected(n=>n+1); refreshBoard(n=>n+1); };
+      const socket = ws;
+      const updateScore = () => fetch('/api/matches', {cache:'no-store'}).then(r => r.json()).then(data => {
+        if (stopped || ws !== socket || socket.readyState !== WebSocket.OPEN) return;
+        const incoming = data.matches.find(item => item.id === 'demo');
+        if (!incoming) throw Error();
+        const savedAt = Date.now();
+        setMatch(current => !current || incoming.seq >= current.seq ? {...incoming, savedAt} : current);
+        setStatus('Live');
+      }).catch(() => socket.close());
+      ws.onopen = () => { updateScore(); reconnected(n=>n+1); refreshBoard(n=>n+1); };
       ws.onmessage = event => {
         const ball = JSON.parse(event.data);
         if (ball.type === 'commentary') {
@@ -68,12 +88,7 @@ function App() {
         if (ball.type !== 'ball' || ball.seq <= lastSeq) return;
         lastSeq = ball.seq;
         setBalls(current => [ball, ...current].slice(0, 12));
-        fetch('/api/matches').then(r => r.json()).then(data => {
-          if (!stopped && ws.readyState===1) setMatch(current => {
-            const incoming = data.matches.find(item => item.id === 'demo');
-            return !current || (incoming && incoming.seq >= current.seq) ? incoming : current;
-          });
-        }).catch(() => ws.close());
+        updateScore();
       };
       ws.onclose = () => {
         if (stopped) return;
@@ -82,26 +97,30 @@ function App() {
       };
       ws.onerror = () => ws.close();
     };
-    const start = () => fetch('/api/matches').then(r => {
-      if (!r.ok) throw new Error('Match unavailable');
-      return r.json();
-    }).then(data => {
-      if (stopped) return;
-      const demo = data.matches.find(item => item.id === 'demo');
-      if(!demo) throw Error();
-      setMatch(demo);
-      lastSeq = demo?.seq || 0;
-      return fetch(`/api/matches/demo/balls?since=${Math.max(0, lastSeq - 12)}`);
-    }).then(r => r?.json()).then(data => {
-      if (stopped) return;
-      // Anything newer than the snapshot arrives via socket replay.
-      setBalls(data.balls.filter(ball => ball.seq <= lastSeq).reverse());
-      connect();
-    }).catch(() => {
-      if(stopped) return;
-      setStatus(navigator.onLine?'Unavailable':'Offline');
-      timer=setTimeout(start,4000);
-    });
+    const start = async () => {
+      if (starting || stopped || !navigator.onLine) return;
+      starting = true;
+      try {
+        const r = await fetch('/api/matches', {cache:'no-store'});
+        if (!r.ok) throw new Error('Match unavailable');
+        const data = await r.json();
+        if (stopped) return;
+        const demo = data.matches.find(item => item.id === 'demo');
+        if(!demo) throw Error();
+        setMatch({...demo, savedAt:Date.now()});
+        lastSeq = demo?.seq || 0;
+        const history = await fetch(`/api/matches/demo/balls?since=${Math.max(0, lastSeq - 12)}`);
+        const {balls} = await history.json();
+        if (stopped) return;
+        // Anything newer than the snapshot arrives via socket replay.
+        setBalls(balls.filter(ball => ball.seq <= lastSeq).reverse());
+        connect();
+      } catch {
+        if(stopped) return;
+        setStatus('Offline or unreachable');
+        timer=setTimeout(start,4000);
+      } finally { starting = false; }
+    };
     const offline=()=>{setStatus('Offline');ws?.close();};
     const online=()=>{
       if(!ws || ws.readyState===WebSocket.CLOSED) {
@@ -133,7 +152,9 @@ function App() {
       <div className="intro" id="score" tabIndex={-1}><h1>Match centre</h1>
         <span className={'status '+(status==='Live'?'live':'')} role="status">{status}</span>
       </div>
-      {status!=='Live' && <p role="status">{match?'Showing the last received score. Reconnecting automatically.':'Waiting for match data. Retrying automatically.'}</p>}
+      {status!=='Live' && <p className="stale" role="status">{match
+        ? 'Score may be stale · Last received ' + new Date(match.savedAt).toLocaleString() + '.'
+        : 'No score available yet.'} Reconnecting automatically.</p>}
       <section className="hero" aria-label="Demo match score">
         <Field/>
         <div className="summary">
@@ -147,7 +168,7 @@ function App() {
           </> : <p>Loading score…</p>}
         </div>
         <div className="recent"><strong>Last six</strong>
-          {balls.length ? balls.slice(0,6).reverse().map(ball=><Mark key={ball.seq} ball={ball}/>) : 'Waiting for play'}
+          {balls.length ? balls.slice(0,6).reverse().map(ball=><Mark key={ball.seq} ball={ball}/>) : status==='Offline'?'Unavailable offline':'Waiting for play'}
         </div>
       </section>
       <div className="columns">
@@ -161,7 +182,7 @@ function App() {
                 {lines[ball.seq] && <small>{lines[ball.seq].fallback?'Score summary':lines[ball.seq].cached?'Cached AI':'AI'}</small>}
               </p>
             </div>
-          </li>)}</ol> : <p>{match?'Waiting for the first delivery.':'Loading deliveries…'}</p>}
+          </li>)}</ol> : <p>{status==='Offline'?'Connect to see deliveries.':match?'Waiting for the first delivery.':'Loading deliveries…'}</p>}
         </section>
         <div className="side">
           {match?.next ? <Predictions session={session} match={match} revision={revision}/> : <section id="predict" className="feed">Waiting for predictions and ranks…</section>}

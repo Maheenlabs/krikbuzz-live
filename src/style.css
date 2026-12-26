@@ -115,3 +115,5 @@ details[open] form{max-height:calc(100dvh - 80px);overflow:auto}
 }
 @media(min-width:620px) and (max-width:767px){nav .wrap{gap:16px}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+.stale{background:#fff2d9;color:#723f00;padding:12px 16px;border-radius:12px}
+.mic{display:flex;align-items:center;justify-content:center;gap:8px}

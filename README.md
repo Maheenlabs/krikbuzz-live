@@ -33,7 +33,7 @@ Read cached commentary or ask about statistics from the current innings.
 
 ## Submission gates
 
-Arrange uptime through Jan 31. Submit the repository, app URL and three lines above by Dec 27 at 11:59 PM IST. Confirm dashboard dates. Review the AI log and be ready to explain replay, grounding and scale. Optional Redis scaling, innings summaries, notifications, offline PWA and voice are outside this release.
+Arrange uptime through Jan 31. Submit the repository, app URL and three lines above by Dec 27 at 11:59 PM IST. Confirm dashboard dates. Review the AI log and be ready to explain replay, grounding and scale. Redis scaling, innings summaries and notifications are outside this release. The two bonus features below await review and live verification.
 
 
 ## Feature status
@@ -47,6 +47,20 @@ Arrange uptime through Jan 31. Submit the repository, app URL and three lines ab
 | Predictions and public leaderboard | Verified locally on PostgreSQL |
 | Fan chat | PostgreSQL and WebSocket tests passed with mocked moderation. Groq samples in Step 6B below. |
 | Commentary and Ask | All 13 demo outcomes seeded. Ask verified on bounded samples. |
+| Offline PWA scorecard | Bonus branch only. Local Edge installability, offline reload and automatic recovery passed. |
+| Voice Ask | Bonus branch only. Simulated recognition, explicit submission and typed fallback passed. Real microphone unverified. |
+
+## Bonus features under review
+
+**Offline scorecard.** Open the production build online over HTTPS or localhost. Wait for Live and worker installation, then use the browser's install menu or Add to Home Screen where supported. Installation is optional. Reopen the root page offline to see the last score, overs, run rate, innings and receipt time with a stale warning. Returning online refreshes the score and reconnects automatically. First use needs connectivity. Private browsing, disabled storage or eviction can prevent offline use. Full history and online actions require a connection.
+
+`npm run build` generates a versioned service worker. Its six precached files are the public HTML, manifest, two icons, JS and CSS. It skips API traffic, authorization headers and non-GET requests. It never writes runtime responses. Local storage holds only runs, wickets, overs, run rate, innings, sequence and receipt time. No session, chat, audio, question or pending submission is saved by this feature.
+
+**Voice Ask.** Select Use microphone, grant permission and speak one English question. The transcript replaces the draft. Edit it and press Ask or Enter to send it to the existing grounded endpoint. Cancel stops listening. Speech recognition depends on browser support, permission and sometimes network access. The browser may process audio remotely. The app adds no speech provider or API key. Typing remains available when recognition is missing or denied.
+
+**Local checks, 2026-12-27 IST.** Production build passed. All 14 Node tests passed against isolated PostgreSQL with mocked AI, including 150 local socket arrivals (p95 and maximum 7 ms), replay and score storage privacy. A temporary Edge profile reported no installability errors. Offline reload preserved the public score at 320 px, and the sequence advanced after reconnect. No horizontal overflow at 320, 375, 768 or 1280 px. Mock speech covered keyboard activation, cancellation, permission denial, editing and no POST before confirmation. Both confirmed and typed questions reached the local Ask route. Physical installation, microphone accuracy and mobile browser compatibility remain unverified.
+
+To repeat the browser checks, serve the built app on loopback port 3198 with a disposable local database and provider keys unset. With Edge and optional `playwright-core` (tested with 1.66.1) available to Node, run `node scripts/check-bonus.cjs`. The script uses a temporary profile, simulated speech and local Ask requests.
 
 ## AI usage log
 
@@ -63,6 +77,7 @@ Arrange uptime through Jan 31. Submit the repository, app URL and three lines ab
 | 2026-12-26 | Codex redesigned the mobile match centre, reviewed Edge screenshots and tested signed-in flows, a simulated quota error and offline replay. | Check physical phones and assistive technology before release. |
 | 2026-12-26 | Codex prepared production startup and single-instance protection, checked fresh storage, audited contracts and scanned history. | Hosted availability, public latency and submission remain pending. |
 | 2026-12-26 | Codex verified public reads, anonymous mobile score updates, 50-client delivery and replay on Hostless. | Explain clock skew and the fresh-read assumption behind the latency bounds. |
+| 2026-12-27 | Codex added the offline scorecard and voice input on a separate branch, tested the build locally and corrected the offline indicator after an Edge reload. | Review cache boundaries, test real microphone permission and check installation on a phone before release. |
 
 ## Accounts and permissions
 
@@ -149,7 +164,7 @@ The validated seed in server/lines.json loads into PostgreSQL at startup. For ne
 
 Use the sticky navigation to jump to the score, feed, predictions, leaderboard, chat or Ask. The field illustration is decorative. The last six deliveries run from oldest to newest, with W for wickets and Ex for extras. The feed lists the newest ball first. Press Escape to close the account panel. Sign out clears this page's in-memory session. The server token expires independently.
 
-The page retains the last score while disconnected and requests missed sequences when connectivity returns. A fresh offline load requires network access. Moderation outages and quota errors leave the unsent draft in place.
+The open page retains the last score while disconnected and requests missed sequences when connectivity returns. On this branch an offline reload can restore the saved scorecard after an online visit. Moderation outages and quota errors leave the unsent draft in place.
 
 Local Edge checks used a temporary PostgreSQL database and a mock model. At 320, 375, 768 and 1366 CSS pixels both anonymous and signed-in layouts had zero document overflow. Navigation links measured at least 44 × 44 CSS pixels. Signup and login used keyboard controls. Prediction, chat, quota refusal, Ask and 5.6 seconds of simulated network loss passed. The browser recovered from sequence 34 through 36 without gaps. Screenshots were reviewed. This was a desktop browser simulation without a physical phone or screen reader.
 
