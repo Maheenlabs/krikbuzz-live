@@ -7,12 +7,15 @@ import { getBalls, getMatch, initialize, pool, writeDemoBall } from './db.js';
 import { installAuth } from './auth.js';
 const app = express();
 await initialize();
-await installAuth(app, simulate, event => {
+import { installAI } from './ai.js';
+function publish(event) {
   const payload = JSON.stringify(event);
   for (const ws of sockets) {
     if (ws.matchId === event.matchId && ws.readyState === WebSocket.OPEN) ws.send(payload);
   }
-});
+ }
+await installAuth(app,simulate,publish);
+await installAI(app,publish);
 const server = createServer(app);
 app.use(express.static('dist'));
 const sockets = new Set();

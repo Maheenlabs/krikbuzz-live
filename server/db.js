@@ -20,6 +20,9 @@ export async function initialize() {
       wicket boolean NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
       PRIMARY KEY (match_id, seq)
     );
+    ALTER TABLE balls ADD COLUMN IF NOT EXISTS batter text;
+    ALTER TABLE matches ADD COLUMN IF NOT EXISTS striker integer DEFAULT 1;
+    ALTER TABLE matches ADD COLUMN IF NOT EXISTS partner integer DEFAULT 2;
     CREATE INDEX IF NOT EXISTS balls_cycle_idx ON balls(match_id, cycle_id, innings_no, seq);
   `);
   await pool.query("INSERT INTO matches(id) VALUES ('demo') ON CONFLICT DO NOTHING");
@@ -72,18 +75,24 @@ export async function writeDemoBall() {
     const startingScore = newCycle ? { runs: 0, wickets: 0, legalBalls: 0 } : scoreFromRow(row);
     const delivery = demoDelivery(startingScore.legalBalls, seq);
     const score = nextScore(startingScore, delivery);
+    let striker = newCycle ? 1 : row.striker;
+    let partner = newCycle ? 2 : row.partner;
+    const batter = 'Batter ' + striker;
+    if (delivery.wicket) striker = score.wickets + 2;
+    else if (delivery.batRuns % 2) [striker,partner] = [partner,striker];
+    if (delivery.legal && score.legalBalls % 6 === 0) [striker,partner] = [partner,striker];
     const inserted = await client.query(
-      `INSERT INTO balls(match_id,seq,cycle_id,innings_no,over_no,legal,bat_runs,extra_runs,wicket)
-       VALUES('demo',$1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      `INSERT INTO balls(match_id,seq,cycle_id,innings_no,over_no,legal,bat_runs,extra_runs,wicket,batter)
+       VALUES('demo',$1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
       [seq, cycleId, cycleId, delivery.over, delivery.legal,
-        delivery.batRuns, delivery.extraRuns, delivery.wicket],
+        delivery.batRuns, delivery.extraRuns, delivery.wicket,batter],
     );
     // The demo loops after twelve legal overs. Sequence never resets.
     await client.query(
       `UPDATE matches SET last_seq=$1, cycle_id=$2, innings_no=$3,
-       runs=$4,wickets=$5,legal_balls=$6 WHERE id='demo'`,
+       runs=$4,wickets=$5,legal_balls=$6,striker=$7,partner=$8 WHERE id='demo'`,
       [seq, cycleId, cycleId,
-        score.runs, score.wickets, score.legalBalls],
+        score.runs, score.wickets, score.legalBalls,striker,partner],
     );
     const completed = delivery.legal && score.legalBalls % 6 === 0;
     if (completed)

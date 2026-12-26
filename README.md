@@ -23,7 +23,7 @@ The server uses port 3001 by default. `GET /api/health`, `GET /api/matches`, `GE
 | Authentication and admin simulation | Verified on local PostgreSQL |
 | Predictions and public leaderboard | Verified locally on PostgreSQL |
 | Fan chat | PostgreSQL and WebSocket tests passed with mocked moderation. Live provider pending. |
-| Ball commentary and Ask | Planned |
+| Commentary and Ask | Mock adapter and local fallback verified. Real provider pending. |
 
 ## AI usage log
 
@@ -34,6 +34,7 @@ The server uses port 3001 by default. `GET /api/health`, `GET /api/matches`, `GE
 | 2026-12-26 | Codex implemented M1, tested authentication and role checks against PostgreSQL, and inspected the account forms in the browser. | Review admin configuration before deployment. |
 | 2026-12-26 | Codex implemented M4, exercised race conditions, settlement and replay on PostgreSQL and inspected the public panel. | Check signed-in interaction and deployed latency. |
 | 2026-12-26 | Codex built fan chat, tested the adapter with a local mock and checked the anonymous browser panel. | Verify classification quality and availability with a real provider. |
+| 2026-12-26 | Codex built the commentary queue, grounded Ask and UI, ran mock provider tests and checked offline answers in the browser. | Verify real provider and budget separately. |
 
 ## Accounts and permissions
 
@@ -66,3 +67,22 @@ Use the account panel to sign in as a fan. POST /api/matches/:id/chat accepts JS
 Configure MODERATION_URL with the full HTTPS Chat Completions endpoint, MODERATION_MODEL with its model ID and MODERATION_API_KEY with a private server environment secret. Restart Express. Only message text and the classification prompt go to the provider. Missing configuration, an ambiguous result, provider failure or timeout (MODERATION_TIMEOUT_MS defaults to 4000) returns 503. BLOCK returns 422. Neither path publishes or stores the text. Five valid attempts per user across matches are allowed in a rolling ten-second window, including rejected or timed-out attempts. Further requests return 429.
 
 The PostgreSQL integration suite uses a local HTTP mock and overrides provider settings in the test process. The M5 run passed eight tests. No live provider was tested. Before deployment verify ordinary and abusive messages with the configured model and check a second browser for approved messages only.
+
+## Commentary and Ask
+
+POST /api/matches/:id/ask accepts {"question":"Who is the top scorer?"} and returns {"answer":"..."}. This public endpoint recognizes a limited set of current innings questions about score, wickets, run rate and top scorer. It refuses unknown wording and missing facts. Simulated batter numbers identify players within one innings. Historical deliveries without batter identities cannot support a top scorer answer.
+
+The shared Chat Completions adapter selects between two prevalidated lines. Commentary marked “Score summary” is deterministic fallback. With no key the worker immediately stores that fallback. Enabling a key later affects new jobs only. Ask can still return calculated statistics. Chat stays closed without a valid moderation verdict.
+
+### Proposed provider and budget
+
+For a later local trial use [Groq Chat Completions](https://console.groq.com/docs/openai) with MODERATION_URL set to https://api.groq.com/openai/v1/chat/completions, MODERATION_MODEL set to a chat model available on the account and MODERATION_API_KEY in the private server environment. All three features share these settings. Verify [account limits](https://console.groq.com/docs/rate-limits) and free access first. Keep billing disabled. No real provider was called in this run.
+
+| Interval | Calls/min | Calls/hour | Calls/day | Calls/30 days |
+| --- | ---: | ---: | ---: | ---: |
+| 3 seconds | 20 | 1,200 | 28,800 | 864,000 |
+| Default 2.5 seconds | 24 | 1,440 | 34,560 | 1,036,800 |
+
+These figures assume one request per delivery. Three attempts can triple volume to 86,400 requests/day at three seconds. Add one call per supported Ask with facts and per permitted chat attempt. Backfill can cause bursts. At an illustrative 100 input and 20 output tokens per call, three-second commentary uses 2.88 million input and 0.576 million output tokens/day. Multiply each by the model's corresponding price per million and add. Check token and request limits per minute and day. The app has no global spending cap or public Ask throttle. Use a provider hard limit before enabling any paid access.
+
+Local M6 regression used real PostgreSQL and a mock HTTP model. Nine tests passed, including recovery, fabricated output rejection, prompt injection refusal and 150 live deliveries across 50 sockets (19 ms maximum). Browser checks used no key.

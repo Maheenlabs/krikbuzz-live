@@ -23,3 +23,5 @@
 .chat form {max-width:none;padding:0;min-width:0}
 .chat input {min-width:0;font-size:1rem}
 .chat button:disabled {opacity:.65;cursor:default}
+.feed li:has(.commentary) {flex-wrap:wrap}
+.commentary {order:4;flex-basis:100%;line-height:1.5}
