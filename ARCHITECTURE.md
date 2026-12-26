@@ -1,42 +1,41 @@
-# Krikbuzz Live architecture plan
+# Krikbuzz Live architecture
 
-This design guides the first vertical slice and later phases. The challenge contract is recorded in [REQUIREMENTS.md](REQUIREMENTS.md).
+[API contract and acceptance criteria](REQUIREMENTS.md) · [Hosting and test logins](README.md)
 
-## Proposed stack and flow
+## Production flow
 
-React mobile client; Express API and `ws` WebSocket server; PostgreSQL as durable source of truth; background worker for later AI work; optional Redis when running more than one hub. The specific LLM provider and hosting platform remain open until credentials, cost, and deployment limits are known.
+One Node process serves the React build with Express and handles WebSocket upgrades with ws. It takes PostgreSQL session advisory lock 6517302 before startup SQL. A second instance exits before starting a simulator. Use direct or session-pooled connections. A lost owner connection terminates the process so the host can restart it. This design trades rolling upgrades for one writer and consistent local fan-out.
 
 ```mermaid
 flowchart LR
-  Fan[Mobile web client] -->|public read REST| API[Express API]
-  Fan <-->|/ws replay + live| Hub[WebSocket hub]
-  Sim[Demo ball simulator] -->|ball transaction| DB[(Postgres)]
+  Web[React client] -->|HTTPS| API[Express]
+  Web <-->|WSS replay and updates| Hub[ws hub]
+  Timer[Demo simulator] -->|transaction| DB[(PostgreSQL)]
   API --> DB
-  Hub --> DB
-  Sim -->|committed ball event| Hub
-  Sim -->|commentary job| Queue[Background job queue]
-  Queue --> AI[LLM adapter]
-  AI --> DB
-  API -->|grounded Ask + moderation| AI
-  Hub -. multi-instance fan-out .- Redis[(Redis pub/sub)]
+  Timer -->|after commit| Hub
+  API -->|approved chat and admin delivery| Hub
+  DB -->|history| Hub
+  DB -->|pending jobs and outcome cache| Worker[Commentary worker]
+  Worker -->|saved lines| DB
+  Worker --> Hub
+  API -->|Ask and moderation| Budget[PostgreSQL usage ledger]
+  Batch[Manual cache fill] --> Budget
+  Budget --> Groq[Groq adapter]
 ```
-
-The ball transaction assigns the next sequence, stores the delivery, and updates score state. Broadcast happens after commit. A slow or failed LLM call never holds that transaction or broadcast. The hub replays from Postgres; Redis, if added, only carries notifications.
 
 ## Data model
 
-| Entity | Key fields and constraints | Purpose |
-| --- | --- | --- |
-| `users` | `id`, unique normalized `email`, password hash, `name`, server assigned `role` (`fan`/`admin`), timestamps | Authentication and role enforcement. |
-| `matches` | `id` (`demo`), teams, status, current innings, next global `seq`, timestamps | Match identity and simulator cursor. |
-| `innings` | `(match_id, cycle_id, innings_no)` unique, batting/bowling team, target, status | Unique innings across demo loops. |
-| `balls` | `(match_id, seq)` unique; innings, over, delivery index, legal flag, bat/extras runs, wicket data, striker/bowler, committed time, commentary status/text | Immutable ordered event log; all score and player facts derive from stored ball data. |
-| `score_state` | `match_id`, innings, runs, wickets, legal balls, last seq, run rate | Transactional projection for fast reads; rebuildable from `balls`. |
-| `predictions` | unique `(user_id, match_id, cycle_id, innings_no, over)`; bucket, submitted time, settlement points | Prevent duplicates and settlement conflicts across loops. |
-| `chat_messages` | `id`, match/user IDs, text, created time, moderation result | Durable match chat; only approved messages are visible. |
-| `ai_jobs` | unique `(match_id, seq, kind)`, state, attempts, error | Idempotent asynchronous commentary and optional summary work. |
+| Relation | Keys and purpose |
+| --- | --- |
+| users, sessions | Unique normalized email, scrypt hash, role, recent chat attempt timestamps. Expiring session digests reference users. |
+| matches | Match ID, sequence cursor, cycle and innings, striker and partner, runs, wickets and legal-ball count. This row holds the scoreboard projection. |
+| balls | Primary key (match_id, seq). Cycle, innings, over, legality, bat runs, extras, wicket, batter and timestamp form the replay log. |
+| predictions | Primary key (match_id, innings, over_no, user_id). Null points mean unsettled. |
+| chat_messages | ID, match, fan, approved text and time. Match and ID index supports recent history. |
+| commentary, outcome_lines | One job and result per ball, including lease, attempts and source flags. Exact outcome tuples identify reusable lines. |
+| ai_usage | Request ID, timestamp, token reservation and background flag for rolling budgets. |
 
-Use integer runs and legal-ball counts. Display overs as `floor(legal_balls/6).(legal_balls%6)`; run rate is `runs * 6 / legal_balls` with a defined zero-ball display. Sequence numbers remain monotonic across demo loops so reconnect cursors never become ambiguous. A finite simulated match resets match/innings state for the next loop while retaining historical balls and a new innings or cycle identifier. Exact cricket event schema and match length are design choices to settle before implementation.
+Each demo cycle is one 72-legal-ball innings. Sequence numbers increase across cycles. Overs display completed overs and the remainder modulo six. Run rate is six times total runs divided by legal balls, displayed as zero before the first legal ball. Replay is unpaginated. Long-running matches increase storage and reconnect costs. Back up the database before upgrades. Startup DDL is additive and has no automatic rollback.
 
 ## Critical algorithms
 
@@ -44,7 +43,7 @@ Use integer runs and legal-ball counts. Display overs as `floor(legal_balls/6).(
 
 **Score and prediction lock.** Serialize ball writes per match with a database row lock. A prediction insert takes the same match lock, accepts only the next eligible over of the current cycle/innings, and checks that its first delivery has not started, including illegal deliveries. A unique index on user, match, cycle, innings and over prevents duplicates. When the over ends, sum its runs and settle each prediction exactly once. Adjacent means `0-5` next to `6-10`, and `6-10` next to `11+`; endpoints have one neighbor. Define treatment of an unfinished over at innings end before implementation; proposed choice is to settle it using its actual runs.
 
-**AI grounding.** Commentary receives only one structured ball event with a short instruction to produce one line; validate it contains no unsupported numbers, and use a deterministic fallback if the model fails. Ask computes supported facts (for example top scorer) in code from stored balls, passes only those facts to the LLM for wording, and checks numbers in the output against the supplied facts. Questions outside available data get a refusal. Moderation runs before storing/broadcasting chat; fail closed on model outage as a design choice, with a user-facing retry state.
+**AI grounding.** The worker validates cached text against the exact delivery facts and falls back to a score summary. Ask computes supported facts (for example top scorer) in code from stored balls, passes only those facts to the LLM for wording, and checks numbers in the output against the supplied facts. Questions outside available data get a refusal. Moderation runs before storing/broadcasting chat; fail closed on model outage as a design choice, with a user-facing retry state.
 
 ## Phase-by-phase implementation plan
 

@@ -1,17 +1,32 @@
 # Krikbuzz Live
 
-Live cricket match centre. This first slice shows a continuously simulated `demo` match with a persistent score, ball feed, public REST replay, and WebSocket replay. Fans can sign up and log in while following the match.
+Follow a simulated 12-over innings with live scores, delivery history and automatic replay.
+Predict the next over, compare points and chat with fans.
+Read cached commentary or ask about statistics from the current innings.
 
-## Local setup
+[Repository](https://github.com/Maheenlabs/krikbuzz-live) · [Architecture](ARCHITECTURE.md) · [Contract and checklist](REQUIREMENTS.md)
 
-Requires Node.js and PostgreSQL. Create a PostgreSQL database named `krikbuzz_live`; set `DATABASE_URL` as shown in [.env.example](.env.example). The application creates its first-slice tables on server start. Do not commit a real `.env` file.
+**Release status** Local verification complete. A hosted URL and incognito test are pending.
 
-1. Run `npm install`.
-2. Set `DATABASE_URL` in your environment, then run `npm run server`.
-3. In another terminal, run `npm run dev` and open the Vite URL.
-4. Run `npm test` and `npm run build` to check the score logic and client build.
+## Setup and production
 
-The server uses port 3001 by default. `GET /api/health`, `GET /api/matches`, `GET /api/matches/demo/balls?since=0`, and `/ws?matchId=demo&since=0` are public. The simulator writes a delivery every 2.5 seconds by default.
+1. Use Node 24 LTS or compatible newer Node with npm and a dedicated PostgreSQL database. Install with `npm ci --include=dev` and build with `npm run build`.
+2. Copy [.env.example](.env.example) to an ignored local .env and supply DATABASE_URL. Run `node --env-file=.env server/index.js` and visit http://127.0.0.1:3001. npm start expects exported variables. For hot reload run npm run dev separately with the API on 3001.
+3. On a host, inject secrets through server settings, set NODE_ENV=production and use `npm start`. Supply PORT through the platform (default 3001). The process listens on 0.0.0.0 and serves dist, /api and /ws together. Route HTTPS and WSS upgrades to this one port. Use GET /api/health as a liveness probe.
+4. Use a direct or session-pooled PostgreSQL URL with certificate verification and permission to create tables, indexes, functions and triggers. Startup applies idempotent SQL and imports all 13 lines from server/lines.json. No key, model request, manual migration or fill command is required for seeding.
+5. Run one always-on replica with one Node process. Disable automatic sleep and use stop-before-start upgrades. A database session lock rejects overlapping production instances. Keep DEMO_INTERVAL_MS at 2500. Avoid static-only hosting and transaction pooling.
+6. For real moderated chat configure MODERATION_URL, MODERATION_MODEL and MODERATION_API_KEY together as described below. Use the Groq endpoint and openai/gpt-oss-20b from Step 6B. No secrets belong in VITE_ variables. With these fields empty the score and Ask fallback work and chat submissions return 503.
+
+## Test logins
+
+- Anonymous visitors can open the match immediately. For a fan test, open **Log in → Sign up**, use name **Reviewer**, a unique email such as reviewer-01@example.test and a new private password of 8–128 characters. Refresh and log in with those same values. Use a fresh address if taken. No shared fan password is published.
+- Admin testing uses the private DEMO_ADMIN_EMAIL and DEMO_ADMIN_PASSWORD supplied by the operator before startup. Leave both empty to disable admin access. Use POST /api/auth/login and the returned bearer token for simulation. No privileged credentials are included in the browser or repository.
+- The regression suite creates disposable fan and admin logins with random passwords. Set TEST_DATABASE_URL to a separate disposable database, leave port 3199 free and run `npm test`. Without that variable the database tests skip. Do not run integration tests against hosted data.
+
+## Submission gates
+
+Before submitting, check the hosted link in incognito, rerun 50-client timing and reconnect on that link, and arrange uptime through Jan 31. Submit the repository, app URL and three lines above by Dec 27 at 11:59 PM IST. Confirm dashboard dates. Review the AI log and be ready to explain replay, grounding and scale. Optional Redis scaling, innings summaries, notifications, offline PWA and voice are outside this release.
+
 
 ## Feature status
 
@@ -38,6 +53,7 @@ The server uses port 3001 by default. `GET /api/health`, `GET /api/matches`, `GE
 | 2026-12-26 | Codex checked Groq samples, added strict moderation output, database quotas and default-off commentary. | Real ALLOW used the earlier format. Strict ALLOW pending at that stage. |
 | 2026-12-26 | Codex seeded and tested the exact outcome cache. Two Groq batches and a real strict ALLOW check passed. | Reused wording is deliberately constrained. |
 | 2026-12-26 | Codex redesigned the mobile match centre, reviewed Edge screenshots and tested signed-in flows, a simulated quota error and offline replay. | Check physical phones and assistive technology before release. |
+| 2026-12-26 | Codex prepared production startup and single-instance protection, checked fresh storage, audited contracts and scanned history. | Hosted availability, public latency and submission remain pending. |
 
 ## Accounts and permissions
 

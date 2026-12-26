@@ -7,6 +7,21 @@ import { getBalls, getMatch, initialize, pool, writeDemoBall } from './db.js';
 import { installAuth } from './auth.js';
 const app = express();
 import {initializeBudget} from './budget.js';
+const production = process.env.NODE_ENV === 'production';
+const port = Number(process.env.PORT || 3001);
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('Invalid PORT');
+if (production && !process.env.DATABASE_URL) throw Error('DATABASE_URL required');
+if (production && process.env.MODERATION_API_KEY &&
+    (!process.env.MODERATION_MODEL || !process.env.MODERATION_URL?.startsWith('https://'))) {
+  throw Error('Set an HTTPS provider URL and model with the server key');
+}
+// The hub is process-local. Refuse a second production writer before schema setup.
+const owner = production ? await pool.connect() : null;
+if (owner) {
+  owner.on('error', () => process.exit(1));
+  const {rows:[lock]} = await owner.query('SELECT pg_try_advisory_lock(6517302) AS acquired');
+  if (!lock.acquired) throw Error('Another simulator owns this database');
+}
 await initialize();
 await initializeBudget();
 import { installAI } from './ai.js';
@@ -117,7 +132,7 @@ async function simulate() {
 
 const interval = Math.min(3000, Math.max(100, Number(process.env.DEMO_INTERVAL_MS) || 2500));
 let running = false;
-setInterval(async () => {
+const timer = setInterval(async () => {
   if (running) return;
   running = true;
   try { await simulate(); }
@@ -125,10 +140,14 @@ setInterval(async () => {
   finally { running = false; }
 }, interval);
 
-const port = Number(process.env.PORT) || 3001;
-server.listen(port, () => console.log(`Krikbuzz API listening on ${port}`));
+server.listen(port, production ? '0.0.0.0' : '127.0.0.1', () =>
+  console.log(`Krikbuzz API listening on ${server.address().address}:${port}`));
 
 process.on('SIGTERM', async () => {
+  clearInterval(timer);
+  for (const ws of sockets) ws.terminate();
   server.close();
+  owner?.release(true);
   await pool.end();
+  process.exit(0);
 });
